@@ -1,0 +1,80 @@
+package cn.railalert
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+import kotlin.math.abs
+
+class StationTest {
+    @Test fun versionedStationChanges(){
+        val date=LocalDate.of(2026,12,20)
+        val original=StationBoard("测试站",listOf(Segment("A","G1",setOf("20261220"),"上站",0,3600,60000.0)),date)
+        val now=date.atStartOfDay(china).toEpochSecond()+1200
+        val stamp=java.time.Instant.ofEpochSecond(now)
+        val snapshot="""{"station":"测试站","mode":"snapshot","revision":1,"changes":{"20261220/G1":{"observed":"$stamp","arrive_s":180}}}"""
+        val board=original.corrected(snapshot,now)
+        fun current(b:StationBoard)=b.events(now.toDouble()).single()
+        assertEquals(current(original).eventId,current(board).eventId)
+        assertEquals(180.0,current(board).estimatedArrivalTime!!-current(original).estimatedArrivalTime!!,.001)
+        assertEquals(Quality.DELAY_ADJUSTED,current(board).qualityState)
+        assertEquals(Quality.STALE,board.events(now+901.0).single().qualityState)
+        val cancel="""{"station":"测试站","mode":"patch","revision":2,"base":1,"changes":{"20261220/G1":{"observed":"$stamp","cancelled":true}}}"""
+        assertTrue(runCatching { original.corrected(cancel,now) }.isFailure)
+        assertTrue(runCatching { board.corrected(cancel.replace("测试站","其他站"),now) }.isFailure)
+        val next=board.corrected(cancel,now)
+        assertTrue(next.events(now.toDouble()).isEmpty())
+        assertEquals(next.updates,next.corrected(cancel,now).updates)
+        val clear="""{"station":"测试站","mode":"patch","revision":3,"base":2,"changes":{"20261220/G1":null}}"""
+        assertEquals(current(original),current(next.corrected(clear,now)))
+    }
+    @Test fun signalEnvelopes() {
+        val distinct=mutableSetOf<Int>()
+        for(c in Chime.entries) for(bright in listOf(false,true)){
+            val samples=c.render(bright)
+            assertEquals(0,samples.first().toInt())
+            assertEquals(0,samples.last().toInt())
+            assertTrue(samples.maxOf { abs(it.toInt()) } in 8500..25000)
+            assertTrue(samples.size in 8000..12000)
+            distinct+=samples.contentHashCode()
+        }
+        assertEquals(6,distinct.size)
+        assertEquals(Chime.UNKNOWN,Chime.forState(Phase.DATA_STALE))
+        assertEquals(Chime.PASS,Chime.forState(Phase.PASSED_ESTIMATED))
+    }
+
+    @Test fun smoothBoundedTrajectory(){
+        val curve=RunningCurve.fit(70000.0,1200.0,"G123")!!
+        assertEquals(0.0,curve.at(0.0).speed,1e-6)
+        assertEquals(0.0,curve.at(1200.0).speed,1e-6)
+        assertEquals(70000.0,curve.at(1200.0).distance,1e-6)
+        val samples=(0..1200).map { curve.at(it.toDouble()) }
+        assertTrue(samples.zipWithNext().all { (a,b)->b.distance>=a.distance })
+        assertTrue(samples.all { it.acceleration in -.92.. .82 && it.speed in 0.0..100.0 })
+        assertNull(RunningCurve.fit(75000.0,400.0,"G123"))
+        assertNull(RunningCurve.fit(2500.0,20.0,"K123"))
+    }
+
+    @Test fun midnightAndServiceDays(){
+        val date=LocalDate.of(2026,12,20)
+        val board=StationBoard("测试站",listOf(Segment("A","G123",setOf("20261219"),"上站",85500,87300,60000.0)),date)
+        val midnight=date.atStartOfDay(china).toEpochSecond().toDouble()
+        val e=board.events(midnight).single()
+        assertEquals(900.0,e.estimatedArrivalTime!!-midnight,.001)
+        assertTrue(e.progress!! in .4f.. .6f)
+        assertEquals(Quality.SCHEDULE_ESTIMATED,e.qualityState)
+        assertTrue(board.events(midnight+904).isEmpty())
+        assertTrue(board.events(midnight+86400).isEmpty())
+    }
+
+    @Test fun packagedSchedule(){
+        val index=StationIndex { File("src/main/assets/rail",it).inputStream() }
+        assertTrue(index.stations.size>2000)
+        val board=index.load("VNP")
+        assertEquals("北京南",board.station)
+        assertTrue(index.valid(board.edition))
+        assertFalse(index.valid(board.edition.plusYears(2)))
+        val noon=board.edition.atTime(12,0).atZone(china).toEpochSecond().toDouble()
+        assertTrue(board.events(noon).any { it.progress!=null })
+    }
+}

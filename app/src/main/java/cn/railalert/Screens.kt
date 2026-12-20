@@ -43,14 +43,14 @@ val pages = mapOf(
     Page.INPUT to listOf(flag("keys","音量键切车"),flag("swipe","左右滑动"),flag("detail","长按车次详情"),
         flag("quick","长按快捷控制"),pick("follow","跟踪方式","AUTO|MANUAL"),
         pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒")),
-    Page.AUDIO to listOf(flag("tone","提示音"),flag("voice","中文语音",false),
+    Page.AUDIO to listOf(flag("tone","提示音"),pick("timbre","音色","柔和|清亮"),flag("voice","中文语音",false),
         Field("level","应用内音量",(0..10).map { "${it*10}%" },5),
-        pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","测试播放")),
+        pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","试听")),
     Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","短振|双振|长振"),cmd("buzz","测试振动")),
     Page.ALERT to listOf(pick("lead","提前提醒","10 秒|20 秒|30 秒|60 秒|120 秒",2),flag("visual","视觉提示"),
         pick("effect","提示模式","边框|低亮脉冲|文字"),flag("switch","切换反馈"),flag("passed","预计经过提示"),
         pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒")),
-    Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权实时"),cmd("import","导入 JSON / CSV / GTFS ZIP"),cmd("clear","删除本地缓存")),
+    Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权实时|车站推算"),cmd("import","导入 JSON / CSV / GTFS ZIP"),cmd("clear","删除本地缓存")),
     Page.SIM to listOf(Field("scene","演示场景",scenes))+transport,
     Page.DEVICE to listOf(cmd("gps","持续定位 / 停止"),cmd("sensors","实验传感器 / 停止"),cmd("mic","实验音量 / 停止")),
     Page.SYSTEM to listOf(cmd("erase","清空日志"),cmd("defaults","恢复默认设置")),
@@ -61,10 +61,12 @@ val quickFields = listOf("follow","tone","vibrate","visual","pause").map { field
     listOf(cmd("lock","锁定终端"),cmd("settings","完整设置"))
 data class Screen(val read:Readout=Readout(), val page:Page=Page.HOME,
     val prefs:Map<String,Int> = emptyMap(), val info:List<String> = emptyList(),
-    val dialog:Boolean=false, val pulse:Long=0, val notice:String="") {
+    val dialog:Boolean=false, val pulse:Long=0, val notice:String="",
+    val stations:Map<String,String> = emptyMap(),val station:String="") {
     fun value(key:String)=prefs[key]?:fields.getValue(key).initial
 }
 sealed interface Action {
+    data class Station(val code:String):Action
     data class Open(val page:Page):Action
     data class Change(val key:String,val index:Int=0):Action
     data class Step(val by:Int):Action

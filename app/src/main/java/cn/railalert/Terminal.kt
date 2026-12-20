@@ -107,8 +107,13 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
             run(name,a,top,c,split,P.metric,P.cyan,align,true)
             run(value,a,split,c,split+if(portrait) 54 else 36,if(portrait) 35f else P.metric,align=align,mono=value==r.speed || value==r.km)
         }
-        metricReadout("公里标",r.km,true,0)
-        metricReadout("车型",r.model,false,1)
+        if(r.source=="图定推算" || r.source=="修正推算"){
+            metricReadout(if(r.source=="图定推算")"图定到站" else "预计到站",r.arrival,true,0)
+            metricReadout("观测站",r.line.substringAfter(" → "),false,1)
+        } else {
+            metricReadout("公里标",r.km,true,0)
+            metricReadout("车型",r.model,false,1)
+        }
         metricReadout("类型",r.kind,true,1)
         metricReadout("速度",r.speed,false,2)
         val dirTop=if(portrait) 683f else 273f

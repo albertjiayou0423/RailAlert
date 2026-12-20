@@ -66,6 +66,8 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
     private val handler=Handler(Looper.getMainLooper())
     private var tts:TextToSpeech?=null
     private var ready=false
+    private var pendingSpeech:(()->Unit)?=null
+    private val sounds=mutableMapOf<Pair<Chime,Boolean>,ShortArray>()
     private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attr).setOnAudioFocusChangeListener { if(it<0) stopSound() }.build()
     private val release=Runnable { stopSound() }
@@ -75,6 +77,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
     private var mic:Job?=null
     @Volatile private var level="关闭"
     fun stopSound(){
+        pendingSpeech=null
         handler.removeCallbacksAndMessages(null)
         player?.release()
         player=null
@@ -95,35 +98,59 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
         val volume=s.value("level")/10f
         val voice=c.speak || c.key=="play" && s.value("voice")==1
         val tone=c.tone || c.key=="play" && s.value("tone")==1
-        if(volume==0f || (!tone && !voice) || am.ringerMode!=AudioManager.RINGER_MODE_NORMAL) return
+        if(volume==0f || (!tone && !voice) || am.ringerMode!=AudioManager.RINGER_MODE_NORMAL) {
+            if(c.key=="play") error(when {
+                volume==0f->"应用内音量为零"
+                !tone && !voice->"请先开启提示音或语音"
+                else->"系统处于振动模式"
+            })
+            return
+        }
         stopSound()
-        if(am.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+        if(am.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            if(testing) error("暂时无法获得音频焦点")
+            return
+        }
+        var duration=0L
         if(tone) {
-            val pcm=ShortArray(3840){ i->
-                val t=i/24000.0
-                (sin(2*PI*880*t)*sin(PI*i/3840)*11000).toInt().toShort()
-            }
+            val bright=s.value("timbre")==1
+            val pcm=sounds.getOrPut(c.chime to bright){ c.chime.render(bright) }
+            duration=pcm.size*1000L/Chime.RATE
             player=AudioTrack.Builder().setAudioAttributes(attr).setAudioFormat(AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(24000)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Chime.RATE)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setBufferSizeInBytes(pcm.size*2)
                 .setTransferMode(AudioTrack.MODE_STATIC).build().apply {write(pcm,0,pcm.size);setVolume(volume);play()}
         }
-        if(voice) {
-            fun speak(){
-                if(ready && am.ringerMode==AudioManager.RINGER_MODE_NORMAL) tts?.speak(c.phrase.ifBlank { "模拟上行列车接近" },TextToSpeech.QUEUE_FLUSH,
-                    Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume) },"rail")
-                else error("缺少离线中文语音包")
+        if(voice) handler.postDelayed({
+            val phrase=c.phrase.ifBlank { when(c.chime){
+                Chime.APPROACH->"模拟上行列车接近"
+                Chime.PASS->"模拟列车预计已经过"
+                Chime.UNKNOWN->"模拟数据已过期，无法继续估算"
+            } }
+            pendingSpeech={
+                if(!ready) error("缺少离线中文语音包")
+                else if(am.ringerMode==AudioManager.RINGER_MODE_NORMAL &&
+                    nm.currentInterruptionFilter==NotificationManager.INTERRUPTION_FILTER_ALL)
+                    tts?.speak(phrase,TextToSpeech.QUEUE_FLUSH,
+                        Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume) },"rail")
             }
             if(tts==null) tts=TextToSpeech(ctx.applicationContext){ code->
                 handler.post {
+                    if(tts==null) return@post
                     val offline=tts?.voices?.firstOrNull { it.locale.language=="zh" && !it.isNetworkConnectionRequired }
                     ready=code==TextToSpeech.SUCCESS && offline!=null
                     if(ready){tts?.voice=offline;tts?.setAudioAttributes(attr)}
-                    speak()
+                    pendingSpeech?.invoke()
+                    pendingSpeech=null
                 }
-            } else handler.postDelayed({speak()},200)
-        }
-        handler.postDelayed(release,if(voice) 6500 else 350)
+            } else if(ready) {
+                pendingSpeech?.invoke()
+                pendingSpeech=null
+            } else {
+                error("中文语音引擎尚未就绪")
+            }
+        },if(tone) duration+70 else 0L)
+        handler.postDelayed(release,duration+if(voice) 7000L else 150L)
     }
     override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int){}
     override fun onSensorChanged(e:SensorEvent) {
