@@ -1,10 +1,67 @@
 package cn.railalert
-import android.os.Bundle
+
+import android.Manifest.permission.*
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.*
+import android.view.*
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.activity.viewModels
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.unit.dp
 import androidx.core.view.*
+import androidx.lifecycle.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.*
+import kotlin.math.abs
 
 class MainActivity:ComponentActivity(){
+    private val vm by viewModels<TerminalModel>()
+    private val devices by lazy { Devices(this,vm::error) }
+    private val held=mutableSetOf<Int>()
+    private val pick=registerForActivityResult(OpenDocument()){ uri->
+        if(uri!=null) vm.load(true) {
+            contentResolver.openInputStream(uri)!!.use { input->
+                val out=java.io.ByteArrayOutputStream()
+                val buffer=ByteArray(8192)
+                while(true){
+                    val n=input.read(buffer)
+                    if(n<0) break
+                    require(out.size()+n<=8*1024*1024){"文件过大"}
+                    out.write(buffer,0,n)
+                }
+                out.toByteArray()
+            }
+        }
+    }
+    private val location=registerForActivityResult(RequestMultiplePermissions()){
+        if(allowed(ACCESS_FINE_LOCATION) && (Build.VERSION.SDK_INT<33 || allowed(POST_NOTIFICATIONS))) gps()
+        else vm.error("持续定位需要精确位置和通知权限")
+    }
+    private val audio=registerForActivityResult(RequestPermission()){ if(it) devices.microphone(lifecycleScope) else vm.error("麦克风权限被拒绝") }
+    private fun gps(){
+        val intent=Intent(this,LocationService::class.java)
+        val enable=!LocationService.active
+        getSharedPreferences("service",0).edit().putBoolean("requested",enable).apply()
+        if(enable) startForegroundService(intent) else stopService(intent)
+    }
+    private fun execute(c:Cue){
+        when(c.key){
+            "import"->pick.launch(arrayOf("*/*"))
+            "sensors"->devices.sensors()
+            "gps"->if(LocationService.active) gps() else location.launch(
+                if(Build.VERSION.SDK_INT>=33) arrayOf(ACCESS_COARSE_LOCATION,ACCESS_FINE_LOCATION,POST_NOTIFICATIONS)
+                else arrayOf(ACCESS_COARSE_LOCATION,ACCESS_FINE_LOCATION))
+            "mic"->audio.launch(RECORD_AUDIO)
+            else->devices.alert(c,vm.screen.value)
+        }
+    }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window,false)
@@ -12,6 +69,83 @@ class MainActivity:ComponentActivity(){
             systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        setContent { RailScreen(Screen(read=examples[1])) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED){
+                launch { for(c in vm.commands) runCatching { execute(c) }.onFailure { vm.error(it.message?:"设备不可用") } }
+                while(isActive){vm.devices(devices.report());delay(600)}
+            }
+        }
+        setContent {
+            val s by vm.screen.collectAsStateWithLifecycle()
+            BackHandler(s.page!=Page.HOME){vm.send(Action.Back)}
+            LaunchedEffect(s.value("orientation"),s.value("awake")){
+                requestedOrientation=listOf(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR)[s.value("orientation")]
+                window.decorView.keepScreenOn=s.value("awake")==1
+            }
+            val pulse=remember { Animatable(0f) }
+            val flash=remember { Animatable(0f) }
+            LaunchedEffect(s.pulse){
+                if(s.pulse>0 && SystemClock.elapsedRealtime()-s.pulse<500){
+                    pulse.snapTo(listOf(.48f,.68f,.9f)[s.value("intensity")])
+                    pulse.animateTo(0f,tween(Panel.pulseMs))
+                }
+            }
+            LaunchedEffect(s.read.id){
+                if(s.value("switch")==1 && s.value("reduce")==0){
+                    flash.snapTo(.65f)
+                    flash.animateTo(0f,tween(Panel.switchMs))
+                }
+            }
+            val input=Modifier.pointerInput(Unit){
+                awaitEachGesture {
+                    val down=awaitFirstDown()
+                    val start=down.position
+                    val w=size.width.toFloat()
+                    val h=size.height.toFloat()
+                    val portrait=h>w
+                    val train=start.x<w*(if(portrait) .4f else .299f) && start.y<h*(if(portrait) .13f else .18f)
+                    val tag=if(portrait) start.y/h in .36f.. .43f else start.x/w in .30f.. .64f && start.y/h in .17f.. .31f
+                    val initial=vm.screen.value
+                    val heldDown=awaitLongPressOrCancellation(down.id)
+                    if(heldDown!=null) {
+                        when {
+                            initial.read.locked->if(tag) vm.send(Action.Change("unlock"))
+                            train && initial.value("detail")==1->{
+                                vm.send(Action.Open(Page.DETAIL))
+                                try {waitForUpOrCancellation()} finally {vm.send(Action.Open(Page.HOME))}
+                            }
+                            !train && initial.value("quick")==1->vm.send(Action.Open(Page.QUICK))
+                        }
+                    } else if(!initial.read.locked){
+                        val end=currentEvent.changes.firstOrNull { it.id==down.id }
+                        if(end!=null && !end.pressed){
+                            val delta=end.position-start
+                            val edge=24.dp.toPx()
+                            if(initial.value("swipe")==1 && start.x in edge..w-edge &&
+                                abs(delta.x)>56.dp.toPx() && abs(delta.x)>abs(delta.y)*1.6f)
+                                vm.send(Action.Step(if(delta.x<0) 1 else -1))
+                            else if(tag && delta.getDistance()<10.dp.toPx()) vm.send(Action.Open(Page.MENU))
+                        }
+                    }
+                }
+            }
+            RailScreen(s,input,if(s.value("visual")==1)pulse.value else 0f,flash.value,vm::send)
+        }
     }
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        val code=event.keyCode
+        if(code==KeyEvent.KEYCODE_VOLUME_UP || code==KeyEvent.KEYCODE_VOLUME_DOWN){
+            if(event.action==KeyEvent.ACTION_UP && held.remove(code)) return true
+            val s=vm.screen.value
+            if(event.action==KeyEvent.ACTION_DOWN && s.page==Page.HOME && s.value("keys")==1){
+                if(event.repeatCount==0 && held.add(code)) vm.send(Action.Step(if(code==KeyEvent.KEYCODE_VOLUME_UP)1 else -1))
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+    override fun onResume(){super.onResume();vm.visible(true)}
+    override fun onPause(){vm.visible(false);held.clear();devices.pause();super.onPause()}
+    override fun onDestroy(){devices.close();super.onDestroy()}
 }

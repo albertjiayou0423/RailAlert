@@ -1,0 +1,177 @@
+package cn.railalert
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.hardware.*
+import android.location.*
+import android.media.*
+import android.net.*
+import android.os.*
+import android.speech.tts.*
+import kotlinx.coroutines.*
+import java.util.Locale
+import kotlin.math.*
+
+fun Context.allowed(permission:String)=checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED
+
+class LocationService:Service(),LocationListener {
+    companion object {
+        var active=false
+        var status="未启动"
+        var fix:Location?=null
+    }
+    private val manager by lazy { getSystemService(LocationManager::class.java) }
+    override fun onBind(intent:Intent?)=null
+    @SuppressLint("MissingPermission")
+    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
+        if(!allowed(Manifest.permission.ACCESS_FINE_LOCATION)){stopSelf();return START_NOT_STICKY}
+        val nm=getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("location","手机持续定位",NotificationManager.IMPORTANCE_LOW))
+        val pending=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
+        try {
+            startForeground(5,Notification.Builder(this,"location").setContentTitle("RailAlert · 手机定位中")
+                .setContentText("点按返回设备页停止采集").setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentIntent(pending).setOngoing(true).build())
+            active=true
+            status=if(manager.isProviderEnabled("gps")) "等待 GNSS" else "系统定位关闭"
+            manager.requestLocationUpdates("gps",1500,0f,this)
+        } catch(e:RuntimeException){ status="持续定位受限";stopSelf() }
+        return START_NOT_STICKY
+    }
+    override fun onLocationChanged(location:Location){fix=location;status="手机 GNSS"}
+    override fun onProviderDisabled(provider:String){fix=null;status="系统定位关闭"}
+    override fun onProviderEnabled(provider:String){status="等待 GNSS"}
+    @Deprecated("Legacy provider callback")
+    override fun onStatusChanged(provider:String,status:Int,extras:Bundle?) {}
+    override fun onDestroy(){
+        manager.removeUpdates(this)
+        active=false
+        fix=null
+        if(status!="持续定位受限") status="已停止"
+        super.onDestroy()
+    }
+}
+
+class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEventListener {
+    private val sm=ctx.getSystemService(SensorManager::class.java)
+    private val vibrator=ctx.getSystemService(Vibrator::class.java)
+    private val am=ctx.getSystemService(AudioManager::class.java)
+    private val nm=ctx.getSystemService(NotificationManager::class.java)
+    private val attr=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+    private var player:AudioTrack?=null
+    private val handler=Handler(Looper.getMainLooper())
+    private var tts:TextToSpeech?=null
+    private var ready=false
+    private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(attr).setOnAudioFocusChangeListener { if(it<0) stopSound() }.build()
+    private val release=Runnable { stopSound() }
+    private var sensors=false
+    private val values=mutableMapOf<Int,String>()
+    private val types=mapOf(1 to "加速度 m/s²",4 to "角速度 rad/s",2 to "磁场 μT")
+    private var mic:Job?=null
+    @Volatile private var level="关闭"
+    fun stopSound(){
+        handler.removeCallbacksAndMessages(null)
+        player?.release()
+        player=null
+        tts?.stop()
+        am.abandonAudioFocusRequest(focus)
+    }
+    fun alert(c:Cue,s:Screen) {
+        val testing=c.key=="play" || c.key=="buzz"
+        if(nm.currentInterruptionFilter!=NotificationManager.INTERRUPTION_FILTER_ALL ||
+            am.ringerMode==AudioManager.RINGER_MODE_SILENT) {
+            if(testing) error("系统静音或勿扰开启")
+            return
+        }
+        if((c.vibrate || c.key=="buzz") && vibrator.hasVibrator()) {
+            val pattern=listOf(longArrayOf(0,85),longArrayOf(0,75,150,75),longArrayOf(0,320))[s.value("pattern")]
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern,-1),attr)
+        }
+        val volume=s.value("level")/10f
+        val voice=c.speak || c.key=="play" && s.value("voice")==1
+        val tone=c.tone || c.key=="play" && s.value("tone")==1
+        if(volume==0f || (!tone && !voice) || am.ringerMode!=AudioManager.RINGER_MODE_NORMAL) return
+        stopSound()
+        if(am.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+        if(tone) {
+            val pcm=ShortArray(3840){ i->
+                val t=i/24000.0
+                (sin(2*PI*880*t)*sin(PI*i/3840)*11000).toInt().toShort()
+            }
+            player=AudioTrack.Builder().setAudioAttributes(attr).setAudioFormat(AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(24000)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setBufferSizeInBytes(pcm.size*2)
+                .setTransferMode(AudioTrack.MODE_STATIC).build().apply {write(pcm,0,pcm.size);setVolume(volume);play()}
+        }
+        if(voice) {
+            fun speak(){
+                if(ready) tts?.speak(c.phrase.ifBlank { "模拟上行列车接近" },TextToSpeech.QUEUE_FLUSH,
+                    Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume) },"rail")
+                else error("缺少离线中文语音包")
+            }
+            if(tts==null) tts=TextToSpeech(ctx.applicationContext){ code->
+                handler.post {
+                    val offline=tts?.voices?.firstOrNull { it.locale.language=="zh" && !it.isNetworkConnectionRequired }
+                    ready=code==TextToSpeech.SUCCESS && offline!=null
+                    if(ready){tts?.voice=offline;tts?.setAudioAttributes(attr)}
+                    speak()
+                }
+            } else handler.postDelayed({speak()},200)
+        }
+        handler.postDelayed(release,if(voice) 6500 else 350)
+    }
+    override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int){}
+    override fun onSensorChanged(e:SensorEvent) {
+        val a=e.values
+        values[e.sensor.type]=a.take(3).joinToString(" ") { "%.2f".format(it) }+
+            if(e.sensor.type==1) "   |Δg| %.2f".format(abs(sqrt(a.take(3).sumOf { it.toDouble()*it })-9.81)) else ""
+    }
+    fun sensors(){
+        sensors=!sensors
+        if(sensors) types.keys.forEach { type->sm.getDefaultSensor(type)?.let { sm.registerListener(this,it,SensorManager.SENSOR_DELAY_UI) } }
+        else { sm.unregisterListener(this);values.clear() }
+    }
+    @SuppressLint("MissingPermission")
+    fun microphone(scope:CoroutineScope) {
+        if(mic?.isActive==true){mic?.cancel();return}
+        mic=scope.launch(Dispatchers.IO) {
+            try {
+                val recorder=AudioRecord(MediaRecorder.AudioSource.MIC,16000,AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,max(4096,AudioRecord.getMinBufferSize(16000,16,2)))
+                try {
+                    recorder.startRecording()
+                    val data=ShortArray(1600)
+                    while(isActive){
+                        val n=recorder.read(data,0,data.size)
+                        check(n>0)
+                        val rms=sqrt((0 until n).sumOf { data[it].toDouble()*data[it] }/n)
+                        level="%.1f dBFS".format(20*log10(max(1.0,rms)/32768))
+                    }
+                } finally { recorder.release();level="关闭" }
+            } catch(e:Exception){level="不可用"}
+        }
+    }
+    fun report():List<String>{
+        val net=ctx.getSystemService(ConnectivityManager::class.java)
+        val online=net.getNetworkCapabilities(net.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true
+        val loc=LocationService.fix
+        val permission=ctx.allowed(Manifest.permission.ACCESS_FINE_LOCATION)
+        val notif=nm.areNotificationsEnabled()
+        val power=ctx.getSystemService(PowerManager::class.java).isPowerSaveMode
+        val wasOn=ctx.getSharedPreferences("service",0).getBoolean("requested",false)
+        val gps=when{!permission->"未获精确权限";wasOn && !LocationService.active->"未运行 · 请重新启动";else->LocationService.status}
+        return listOf("手机定位 · $gps   网络 · ${if(online)"已连接" else "未验证或离线"}",
+            "权限  定位 $permission   通知 $notif   麦克风 ${ctx.allowed(Manifest.permission.RECORD_AUDIO)}",
+            "省电 $power   振动 ${if(vibrator.hasVibrator())"支持" else "无硬件"}   麦克风 $level")+
+            (if(loc!=null && permission) listOf("%.5f, %.5f   ±%.1f m   %s   %tT".format(loc.latitude,loc.longitude,loc.accuracy,
+                if(loc.hasSpeed()) "%.1f m/s".format(loc.speed) else "--",loc.time)) else emptyList())+
+            types.map { (k,v)->"$v   "+(values[k]?:if(sm.getDefaultSensor(k)==null)"无硬件" else "关闭") }
+    }
+    fun pause(){ if(sensors) sensors(); mic?.cancel();stopSound() }
+    fun close(){pause();tts?.shutdown();tts=null}
+}

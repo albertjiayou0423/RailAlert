@@ -61,12 +61,12 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
         val head=if(portrait) 119f else P.header
         val timer=if(portrait) 335f else P.timerBottom
         box(0f,P.rail,left,head,P.green)
-        run(r.train,6f,P.rail,left-5,head,P.title,bold=true)
+        run(r.train,6f,P.rail,left-5,head,P.title,bold=true,mono=true)
         run(r.line,left+6,P.rail,w-7,head,P.title,align=1)
         box(0f,head,if(portrait) w else left,timer,if(warning) P.red else P.amber)
         run(r.eta,6f,head,if(portrait) w-6 else left-6,timer,if(portrait) 118f else P.digits,mono=true,align=2)
         box(0f,head-.5f,w,head+.5f,P.white)
-        val tag=listOf(r.source,r.mode,if(r.paused)"暂停" else "",if(r.locked)"锁定" else "≡").filter { it.isNotEmpty() }.joinToString("  ")
+        val tag=listOf(r.source,r.mode,if(r.paused)"暂停" else "",if(r.locked)"锁定" else "").filter { it.isNotEmpty() }.joinToString("  ")
         val status=r.reason.ifEmpty { r.phase.caption }
         val statusColor=if(warning || r.phase in listOf(Phase.UNAVAILABLE,Phase.DATA_STALE)) P.red else P.amber
         if(portrait) {
@@ -83,7 +83,7 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
             val split=top+if(portrait) 44 else 37
             val align=if(end) 1 else 0
             run(name,a,top,c,split,P.metric,P.cyan,align,true)
-            run(value,a,split,c,split+if(portrait) 54 else 36,if(portrait) 35f else P.metric,align=align)
+            run(value,a,split,c,split+if(portrait) 54 else 36,if(portrait) 35f else P.metric,align=align,mono=value==r.speed || value==r.km)
         }
         metricReadout("公里标",r.km,!portrait,if(portrait) 2 else 0)
         metricReadout("车型",r.model,false,1)
@@ -92,7 +92,7 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
         if(portrait) metricReadout("沿线距离",r.distance,false,0)
         else {
             run("沿线距离",w/2+8,230f,w-151,267f,21f,P.cyan,2,true)
-            run(r.distance,w/2+8,266f,w-151,304f,26f,align=2)
+            run(r.distance,w/2+8,266f,w-151,304f,26f,align=2,mono=true)
         }
         val dirTop=if(portrait) 715f else 273f
         val dirWidth=if(portrait) 170f else 102f
@@ -114,4 +114,5 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
         if(s.value("theme")==2) drawRect(P.ink.copy(alpha=.27f))
     }
 }
+
 
