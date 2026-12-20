@@ -1,0 +1,72 @@
+package cn.railalert
+
+enum class Phase(val caption:String) {
+    IDLE("暂无已知接近事件"), EXPECTED("预计接近"), APPROACHING("列车接近"),
+    PASSED_ESTIMATED("预计已经过"), PASSED_CONFIRMED("实测经过"),
+    DATA_STALE("数据已过期"), UNAVAILABLE("无法估算")
+}
+
+data class Readout(
+    val id:String="demo", val train:String="G123", val line:String="京广高速铁路",
+    val model:String="CR300BF", val kind:String="高速动车组", val direction:String="上行",
+    val distance:String="2.64 KM", val speed:String="250 KM/H", val km:String="K125+600",
+    val eta:String="00:38", val time:String="18:42:16", val arrival:String="18:42:54",
+    val source:String="SIM", val updated:String="18:42:16", val mode:String="AUTO",
+    val phase:Phase=Phase.EXPECTED, val reason:String="", val right:Boolean=true,
+    val progress:Float?=.57f, val locked:Boolean=false, val paused:Boolean=false
+)
+
+val examples = Phase.entries.map {
+    val bad = it in listOf(Phase.UNAVAILABLE,Phase.DATA_STALE,Phase.IDLE)
+    val past = it.name.startsWith("PASSED")
+    Readout(phase=it, eta=if(bad) "--:--" else if(past) "00:00" else "00:38",
+        progress=if(bad) null else if(past) 1f else .57f)
+}
+
+enum class Page(val title:String) {
+    HOME("终端"), DETAIL("车次详情"), QUICK("快捷控制"), MENU("设置中心"),
+    DISPLAY("显示"), INPUT("操作"), AUDIO("声音"), HAPTIC("振动"), ALERT("提醒"),
+    DATA("数据源状态"), SIM("模拟控制"), DEVICE("设备"), SYSTEM("系统"), DEBUG("诊断与回放")
+}
+val categories = Page.entries.dropWhile { it!=Page.DISPLAY }
+val scenes = listOf("单车接近","上下行交替","双线同时","三线重叠","手动切车","停车重启","列车晚点","数据中断","定位失效")
+data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0)
+private fun flag(key:String,title:String,on:Boolean=true) = Field(key,title,listOf("关","开"),if(on) 1 else 0)
+private fun pick(key:String,title:String,choices:String,i:Int=0)=Field(key,title,choices.split("|"),i)
+private fun cmd(key:String,title:String)=Field(key,title)
+val transport = listOf(cmd("start","开始回放"),cmd("pause","暂停 / 恢复"),cmd("reset","重置"),
+    pick("rate","模拟倍速","0.5×|1×|2×|5×|10×",1),flag("loop","循环播放"))
+val pages = mapOf(
+    Page.DISPLAY to listOf(pick("orientation","屏幕方向","横屏|竖屏|自动"),pick("font","终端字号","小|标准|大",1),
+        pick("theme","显示模式","标准|日间|夜间"),flag("awake","保持亮屏",false),
+        pick("intensity","视觉强度","低|中|高"),flag("reduce","减少动态效果",false)),
+    Page.INPUT to listOf(flag("keys","音量键切车"),flag("swipe","左右滑动"),flag("detail","长按车次详情"),
+        flag("quick","长按快捷控制"),pick("follow","跟踪方式","AUTO|MANUAL"),
+        pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒")),
+    Page.AUDIO to listOf(flag("tone","提示音"),flag("voice","中文语音",false),
+        Field("level","应用内音量",(0..10).map { "${it*10}%" },5),
+        pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","测试播放")),
+    Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","短振|双振|长振"),cmd("buzz","测试振动")),
+    Page.ALERT to listOf(pick("lead","提前提醒","10 秒|20 秒|30 秒|60 秒|120 秒",2),flag("visual","视觉提示"),
+        pick("effect","提示模式","边框|低亮脉冲|文字"),flag("switch","切换反馈"),flag("passed","预计经过提示"),
+        pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒")),
+    Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权实时"),cmd("import","导入 JSON / CSV / GTFS ZIP"),cmd("clear","删除本地缓存")),
+    Page.SIM to listOf(Field("scene","演示场景",scenes))+transport,
+    Page.DEVICE to listOf(cmd("gps","持续定位 / 停止"),cmd("sensors","实验传感器 / 停止"),cmd("mic","实验音量 / 停止")),
+    Page.SYSTEM to listOf(cmd("erase","清空日志"),cmd("defaults","恢复默认设置")),
+    Page.DEBUG to transport+listOf("新增列车","多线来车","列车晚点","停车","数据过期","定位失效","网络断开").mapIndexed { i,s->cmd("inject$i","注入 · $s") }+cmd("erase","清空日志")
+)
+val fields = pages.values.flatten().associateBy { it.key }
+val quickFields = listOf("follow","tone","vibrate","visual","pause").map { fields.getValue(it) }+
+    listOf(cmd("lock","锁定终端"),cmd("settings","完整设置"))
+data class Screen(val read:Readout=Readout(), val page:Page=Page.HOME,
+    val prefs:Map<String,Int> = emptyMap(), val info:List<String> = emptyList(),
+    val dialog:Boolean=false, val pulse:Long=0, val notice:String="") {
+    fun value(key:String)=prefs[key]?:fields.getValue(key).initial
+}
+sealed interface Action {
+    data class Open(val page:Page):Action
+    data class Change(val key:String,val index:Int=0):Action
+    data class Step(val by:Int):Action
+    data object Back:Action
+}
