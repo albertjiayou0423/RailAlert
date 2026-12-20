@@ -8,7 +8,7 @@ enum class Phase(val caption:String) {
 
 data class Readout(
     val id:String="demo", val train:String="G123", val line:String="京广高速铁路",
-    val model:String="CR300BF", val kind:String="高速动车组", val direction:String="上行",
+    val model:String="CRH300BF", val kind:String="高速动车组", val direction:String="上行",
     val distance:String="2.64 KM", val speed:String="250 KM/H", val km:String="K125+600",
     val eta:String="00:38", val time:String="18:42:16", val arrival:String="18:42:54",
     val source:String="SIM", val updated:String="18:42:16", val mode:String="AUTO",

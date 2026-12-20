@@ -17,7 +17,7 @@ import kotlin.math.*
 private val Context.preferences by preferencesDataStore("terminal")
 data class Cue(val key:String,val phrase:String="",val tone:Boolean=false,val speak:Boolean=false,val vibrate:Boolean=false)
 class TerminalModel(private val app:Application):AndroidViewModel(app) {
-    private val state=MutableStateFlow(Screen())
+    private val state=MutableStateFlow(Screen(read=Readout(progress=0f)))
     val screen=state.asStateFlow()
     val commands=Channel<Cue>(Channel.BUFFERED)
     private val clock=SimulationClock(SystemClock::elapsedRealtime)
@@ -26,6 +26,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private var ledger=AlertLedger()
     private var demo=DemoTrainDataProvider(0)
     private var table:LocalTimetableProvider?=null
+    private var schedule=emptyList<TrainEvent>()
+    private var lastSecond=-1L
     private val file=File(app.filesDir,"timetable")
     private val prefs=mutableMapOf<String,Int>()
     private var page=Page.HOME
@@ -59,7 +61,18 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             initialized=true
             if(file.exists()) load { file.readBytes() }
             while(isActive) {
-                if(foreground) tick()
+                if(foreground) {
+                    val current=table
+                    val now=System.currentTimeMillis()/1000.0
+                    if(setting("source")==1 && current!=null && now.toLong()!=lastSecond) {
+                        val result=withContext(Dispatchers.Default){ current.events(now) }
+                        if(table===current) {
+                            schedule=result
+                            lastSecond=now.toLong()
+                        }
+                    }
+                    tick()
+                }
                 delay(if(foreground) 100 else 400)
             }
         }
@@ -95,6 +108,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     result
                 }
                 table=next
+                schedule=emptyList()
+                lastSecond=-1
                 sourceNote="已导入 ${next.trips.size} 趟 · 里程单位须为米"
                 if(importing) { prefs["source"]=1; save(); reset() }
             } catch(e:CancellationException){ throw e }
@@ -140,7 +155,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                         if(k=="start") page=Page.HOME
                     }
                     "erase"->{log.clear();errors.clear()}
-                    "clear"->{loading?.cancel();file.delete();table=null;sourceNote="缓存已清除"}
+                    "clear"->{loading?.cancel();file.delete();table=null;schedule=emptyList();sourceNote="缓存已清除"}
                     "defaults"->confirm=true
                     "confirm"->{prefs.clear();save();confirm=false;clock.paused=false;reset();page=Page.HOME}
                     "play","buzz","import","mic","gps","sensors"->commands.trySend(Cue(k))
@@ -177,7 +192,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             !sim() && table==null->"未导入时刻表"
             else->""
         }
-        val raw=if(sim()) demo.events(now) else if(issue=="") table?.events(now).orEmpty() else emptyList()
+        val raw=if(sim()) demo.events(now) else if(issue=="") schedule else emptyList()
         events=manager.candidates(raw,now)
         if(sim() && events.isEmpty() && enabled("loop") && !clock.paused){reset();return}
         val timeout=listOf(0,15,30,60)[setting("return")]
@@ -186,7 +201,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val lead=listOf(10,20,30,60,120)[setting("lead")]
         val phase=if(issue!="") Phase.UNAVAILABLE else WarningMachine.state(event,now,lead)
         val index=events.indexOf(event)
-        val mode=if(selector.manual) "MANUAL ${index+1}/${events.size}" else "AUTO"
+        val mode=if(selector.manual && index>=0) "MANUAL ${index+1}/${events.size}" else "AUTO"
         val valid=phase !in listOf(Phase.UNAVAILABLE,Phase.DATA_STALE,Phase.IDLE)
         val train=event?.train
         val eta=event?.estimatedArrivalTime
@@ -214,17 +229,19 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(!ledger.accept(e.eventId,p,now,interval)) continue
             val pass=p==Phase.PASSED_ESTIMATED || p==Phase.PASSED_CONFIRMED
             if(p==Phase.IDLE || pass && !enabled("passed")) continue
-            if(changed && enabled("visual") && wall-pulse>1400) pulse=wall
+            if(changed && p!=Phase.EXPECTED && enabled("visual") && wall-pulse>1400) pulse=wall
             if(p==Phase.EXPECTED) continue
             record("${r.time}  提醒 · ${e.train.trainNumber} ${p.caption}")
             if(!foreground || sounded) continue
             val speak=enabled("voice") && (setting("frequency")==2 || changed && (setting("frequency")==1 || p==Phase.APPROACHING))
-            val phrase=(if(sim()) "模拟" else "时刻表推算")+e.train.trainNumber+e.direction+"列车"+p.caption
+            val phrase=(if(sim()) "模拟" else "时刻表推算")+e.train.trainNumber+e.direction+
+                if(p==Phase.APPROACHING) "列车接近" else "列车"+p.caption
             commands.trySend(Cue("alert",phrase,enabled("tone"),speak,changed && enabled("vibrate")))
             sounded=true
         }
         val info=when(page) {
             Page.SYSTEM->listOf("RailAlert   0.1.0     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->listOf("$source  ${r.reason}   更新 ${r.updated}",sourceNote,
                 "GTFS 仅导入沿线距离单位为米的包。默认以各车终到站为观测点。","授权接口未配置 · 不连接公共网站")

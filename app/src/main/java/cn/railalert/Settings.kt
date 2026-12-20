@@ -18,7 +18,9 @@ fun RailScreen(s:Screen=Screen(),input:Modifier=Modifier,pulse:Float=0f,feedback
             val wide=maxWidth>=maxHeight
             val page=s.page
             if(page==Page.HOME || page==Page.DETAIL) Terminal(s,input,pulse,feedback)
-            if(page==Page.DETAIL) {
+            if(page==Page.QUICK) {
+                QuickControls(s,wide,send)
+            } else if(page==Page.DETAIL) {
                 val r=s.read
                 Column(Modifier.align(Alignment.Center).fillMaxWidth(if(wide) .72f else .95f)
                     .background(P.black).border(P.line,P.cyan).padding(P.gap)) {
@@ -35,10 +37,10 @@ fun RailScreen(s:Screen=Screen(),input:Modifier=Modifier,pulse:Float=0f,feedback
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().background(P.blue),verticalAlignment=Alignment.CenterVertically) {
                         Text("  RAIL  /  ${page.title}",Modifier.weight(1f),color=P.white,fontWeight=P.strong)
-                        TextButton(onClick={send(Action.Back)}) { Text(if(page==Page.MENU || page==Page.QUICK) "返回终端" else "返回",color=P.white) }
+                        TextButton(onClick={send(Action.Back)}) { Text(if(page==Page.MENU || wide) "返回终端" else "返回",color=P.white) }
                     }
                     Row(Modifier.weight(1f)) {
-                        if(page!=Page.QUICK && (wide || page==Page.MENU)) {
+                        if(wide || page==Page.MENU) {
                             Column(Modifier.fillMaxWidth(if(wide) .25f else 1f).background(P.inset).verticalScroll(rememberScrollState())) {
                                 categories.forEach { item->
                                     val chosen=item==page || (wide && page==Page.MENU && item==Page.DISPLAY)
@@ -50,10 +52,10 @@ fun RailScreen(s:Screen=Screen(),input:Modifier=Modifier,pulse:Float=0f,feedback
                         }
                         if(wide || page!=Page.MENU) key(page) {
                             Column(Modifier.weight(1f).padding(horizontal=P.gap).verticalScroll(rememberScrollState())) {
-                                if(page==Page.QUICK) Text("${s.read.source}    ${s.read.mode}    ${s.read.time}",Modifier.padding(vertical=6.dp),color=P.cyan)
+                                if(page==Page.HAPTIC) Text(s.info.firstOrNull().orEmpty(),color=P.cyan)
                                 if(page==Page.DEBUG || page==Page.DEVICE || page==Page.DATA || page==Page.SYSTEM)
                                     s.info.forEach { Text(it,Modifier.padding(vertical=4.dp),color=P.white,fontSize=P.small) }
-                                val list=if(page==Page.QUICK) quickFields else pages[page]?:pages.getValue(Page.DISPLAY)
+                                val list=pages[page]?:pages.getValue(Page.DISPLAY)
                                 list.forEach { f->
                                     val title=if(f.key=="pause") (if(s.read.paused) "恢复模拟" else "暂停模拟") else f.title
                                     Row(Modifier.fillMaxWidth().heightIn(min=P.control),verticalAlignment=Alignment.CenterVertically) {
@@ -99,6 +101,42 @@ private fun RowScope.IndustrialSelector(f:Field,i:Int,send:(Action)->Unit) {
                     show=false
                     send(Action.Change(f.key,j))
                 })
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickControls(s:Screen,wide:Boolean,send:(Action)->Unit) {
+    val r=s.read
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().background(P.blue).padding(horizontal=P.gap),verticalAlignment=Alignment.CenterVertically) {
+            Text("快捷控制",Modifier.weight(1f),fontWeight=P.strong,color=P.white)
+            Text(r.source+"    "+r.time,color=P.white,fontFamily=P.number)
+            TextButton({send(Action.Back)}) { Text("关闭",color=P.white) }
+        }
+        Column(Modifier.padding(P.gap),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            quickFields.chunked(if(wide)2 else 1).forEach { items->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    items.forEach { f->
+                        val toggle=f.options.isNotEmpty()
+                        val i=if(toggle) s.value(f.key) else 0
+                        val label=if(f.key=="pause") (if(r.paused)"恢复模拟" else "暂停模拟") else f.title
+                        val color=when {
+                            f.key=="lock"->P.amber
+                            f.key=="settings"->P.cyan
+                            toggle && i==1->P.green
+                            else->P.white
+                        }
+                        Row(Modifier.weight(1f).heightIn(min=55.dp).background(P.inset)
+                            .border(P.line,P.rule.copy(alpha=.42f))
+                            .clickable { send(Action.Change(f.key,if(toggle)1-i else 0)) }
+                            .padding(P.gap),verticalAlignment=Alignment.CenterVertically) {
+                            Text(label,Modifier.weight(1f),color=if(toggle)P.cyan else color)
+                            if(toggle) Text(f.options[i],color=color,fontWeight=P.strong)
+                        }
+                    }
+                }
             }
         }
     }

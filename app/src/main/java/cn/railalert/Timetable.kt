@@ -29,7 +29,7 @@ class LocalTimetableProvider(val trips:List<Trip>,val fetched:Double):TrainDataP
         val offset=trip.date.atStartOfDay(china).toEpochSecond()+trip.delay
         val t=now-offset
         val target=trip.stops.single { it.target }
-        if(t<0 || t>target.arrive+3) return@mapNotNull null
+        if(t<trip.stops.first().arrive || t>target.arrive+3) return@mapNotNull null
         val first=trip.stops.first()
         val start=trip.stops.lastOrNull { it.arrive<=t }?:first
         val end=trip.stops.firstOrNull { it.sequence>start.sequence }?:start
@@ -37,9 +37,8 @@ class LocalTimetableProvider(val trips:List<Trip>,val fetched:Double):TrainDataP
         val duration=(end.arrive-start.depart).coerceAtLeast(1)
         val speed=if(moving && start.meters!=null && end.meters!=null) (end.meters-start.meters)/duration else 0.0
         val position=(start.meters?:0.0)+if(moving) speed*(t-start.depart) else 0.0
-        val missing=trip.stops.any { it.meters==null } || t<first.arrive
+        val missing=trip.stops.any { it.meters==null }
         val reason=when {
-            t<first.arrive->"尚未始发"
             missing->"缺少沿线里程"
             trip.limit!=null && abs(speed)>trip.limit->"区间速度超限"
             else->""
@@ -60,15 +59,17 @@ class LocalTimetableProvider(val trips:List<Trip>,val fetched:Double):TrainDataP
                 val raw=bytes.decodeToString().removePrefix("\uFEFF").trim()
                 if(raw.startsWith("[")) LocalJsonProvider.rows(raw) else csv(raw)
             }
+            require(data.isNotEmpty()){"文件为空，或当前服务日无班次"}
             val result=data.groupBy { it.getValue("trip_id") to it["service_date"] }.mapNotNull { (key,rows)->
+                require(key.first.isNotBlank() && key.first.length<=128 && rows.all { row->row.values.all { it.length<=512 } }){"无效车次或字段过长"}
                 if(rows.any { it["cancelled"] in listOf("1","true") }) return@mapNotNull null
                 val a=rows.first()
                 val sorted=rows.sortedBy { it.getValue("stop_sequence").toInt() }
                 var last=-1
                 fun time(s:String):Int {
                     var n=secondsOfDay(s)
-                    if(n<last && n<86400 && last%86400>=18*3600 && n<6*3600) n+=(last/86400+1)*86400
-                    else if(n<86400 && last>=86400) n+=last/86400*86400
+                    if(n<86400 && last>=86400) n+=last/86400*86400
+                    if(n<last && last%86400>=18*3600 && n%86400<6*3600) n+=86400
                     require(n>=last){"到发顺序异常"}
                     last=n
                     return n

@@ -1,0 +1,70 @@
+package cn.railalert
+
+import android.view.KeyEvent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import org.junit.*
+import org.junit.Assert.*
+
+class TerminalTest {
+    @get:Rule val rule=createAndroidComposeRule<MainActivity>()
+    private val vm get()=ViewModelProvider(rule.activity)[TerminalModel::class.java]
+    private val s get()=vm.screen.value
+    private fun change(k:String,v:Int=0)=rule.runOnIdle { vm.send(Action.Change(k,v)) }
+    private fun volume(){
+        rule.runOnIdle {
+            for(i in 0..3) rule.activity.dispatchKeyEvent(KeyEvent(1L,2L,KeyEvent.ACTION_DOWN,24,i))
+            rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP,24))
+        }
+    }
+    @Before fun init(){
+        rule.waitUntil(5000){s.read.id.startsWith("sim")}
+        change("scene",3);change("pause")
+    }
+    @Test fun keysSwipeAndLock(){
+        val first=s.read.id
+        volume()
+        assertTrue(s.read.mode.contains("2/3"))
+        rule.onRoot().performTouchInput { swipe(percentOffset(.2f,.6f),percentOffset(.8f,.6f),200) }
+        rule.waitUntil(3000){s.read.id==first}
+        rule.onRoot().performTouchInput { swipe(percentOffset(.8f,.6f),percentOffset(.2f,.6f),200) }
+        assertNotEquals(first,s.read.id)
+        change("lock")
+        val old=s.read.id
+        rule.onRoot().performTouchInput { swipe(percentOffset(.8f,.6f),percentOffset(.2f,.6f),200) }
+        assertEquals(old,s.read.id)
+        volume()
+        assertNotEquals(old,s.read.id)
+        rule.onRoot().performTouchInput { longClick(percentOffset(.92f,.95f)) }
+        rule.waitUntil(3000){!s.read.locked}
+    }
+    @Test fun quickAndRelease(){
+        rule.onRoot().performTouchInput { longClick(center) }
+        rule.onNodeWithText("完整设置").assertIsDisplayed().performClick()
+        rule.onNodeWithText("屏幕方向").assertIsDisplayed()
+        rule.runOnIdle { vm.send(Action.Back) }
+        rule.onRoot().performTouchInput { down(percentOffset(.13f,.10f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset.Zero) }
+        rule.waitUntil(3000){s.page==Page.DETAIL}
+        rule.onRoot().performTouchInput { up() }
+        rule.waitUntil(3000){s.page==Page.HOME}
+        change("scene",7)
+        change("rate",4)
+        rule.waitUntil(5000){s.read.phase==Phase.DATA_STALE}
+        assertEquals("--:--",s.read.eta)
+        assertNull(s.read.progress)
+    }
+    @Test fun importFailureKeepsCache() {
+        val data="trip_id,stop_sequence,arrival_time,meters,observe\nA,1,00:00,0,0\nA,2,24:00,8000,1"
+        rule.runOnIdle {
+            vm.send(Action.Open(Page.DATA))
+            vm.load(true){data.toByteArray()}
+        }
+        rule.waitUntil(5000){s.read.train=="A"}
+        rule.runOnIdle { vm.load(true){"not a timetable".toByteArray()} }
+        rule.waitUntil(5000){s.info.any { it.contains("导入失败") }}
+        assertEquals("A",s.read.train)
+        change("clear")
+        change("source",0)
+    }
+}

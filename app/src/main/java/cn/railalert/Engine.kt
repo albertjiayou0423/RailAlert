@@ -138,7 +138,7 @@ class DemoTrainDataProvider(val scene:Int):TrainDataProvider {
             val d=r.initial-r.offset-m.distance
             val slow=r.line.id=="JJ"
             val train=SimulatedTrain(r.id,r.number,if(slow)"普速客车" else "高速动车组",
-                if(slow)"25G" else if(r.line.id=="JH")"CR400AF" else "CR300BF",r.line.id,
+                if(slow)"25G" else if(r.line.id=="JH")"CR400AF" else "CRH300BF",r.line.id,
                 if(r.up)"上行" else "下行",r.point.positionMeters+(if(r.up) -d else d),m.speed,m.acceleration,now)
             TrainEvent(r.id,train,r.line,d,r.initial,r.eta,r.right,
                 if(reason=="") now else if(failure!="") failedAt else if(scene==7) 7.0 else 0.0,

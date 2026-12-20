@@ -92,7 +92,7 @@ class MainActivity:ComponentActivity(){
                 }
             }
             LaunchedEffect(s.read.id){
-                if(s.value("switch")==1 && s.value("reduce")==0){
+                if(s.value("switch")==1 && s.value("reduce")==0 && s.value("visual")==1){
                     flash.snapTo(.65f)
                     flash.animateTo(0f,tween(Panel.switchMs))
                 }
@@ -105,12 +105,13 @@ class MainActivity:ComponentActivity(){
                     val h=size.height.toFloat()
                     val portrait=h>w
                     val train=start.x<w*(if(portrait) .4f else .299f) && start.y<h*(if(portrait) .13f else .18f)
-                    val tag=if(portrait) start.y/h in .36f.. .43f else start.x/w in .30f.. .64f && start.y/h in .17f.. .31f
+                    val unlock=start.y>h*.87f && start.x>w*.72f
+                    val clock=start.y>h*.86f && start.x/w in .32f.. .70f
                     val initial=vm.screen.value
                     val heldDown=awaitLongPressOrCancellation(down.id)
                     if(heldDown!=null) {
                         when {
-                            initial.read.locked->if(tag) vm.send(Action.Change("unlock"))
+                            initial.read.locked->if(unlock) vm.send(Action.Change("unlock"))
                             train && initial.value("detail")==1->{
                                 vm.send(Action.Open(Page.DETAIL))
                                 try {waitForUpOrCancellation()} finally {vm.send(Action.Open(Page.HOME))}
@@ -125,7 +126,7 @@ class MainActivity:ComponentActivity(){
                             if(initial.value("swipe")==1 && start.x in edge..w-edge &&
                                 abs(delta.x)>56.dp.toPx() && abs(delta.x)>abs(delta.y)*1.6f)
                                 vm.send(Action.Step(if(delta.x<0) 1 else -1))
-                            else if(tag && delta.getDistance()<10.dp.toPx()) vm.send(Action.Open(Page.MENU))
+                            else if(clock && delta.getDistance()<10.dp.toPx()) vm.send(Action.Open(Page.MENU))
                         }
                     }
                 }
@@ -133,17 +134,18 @@ class MainActivity:ComponentActivity(){
             RailScreen(s,input,if(s.value("visual")==1)pulse.value else 0f,flash.value,vm::send)
         }
     }
-    override fun dispatchKeyEvent(event:KeyEvent):Boolean {
-        val code=event.keyCode
-        if(code==KeyEvent.KEYCODE_VOLUME_UP || code==KeyEvent.KEYCODE_VOLUME_DOWN){
-            if(event.action==KeyEvent.ACTION_UP && held.remove(code)) return true
-            val s=vm.screen.value
-            if(event.action==KeyEvent.ACTION_DOWN && s.page==Page.HOME && s.value("keys")==1){
-                if(event.repeatCount==0 && held.add(code)) vm.send(Action.Step(if(code==KeyEvent.KEYCODE_VOLUME_UP)1 else -1))
-                return true
-            }
+    override fun onKeyDown(code:Int,event:KeyEvent):Boolean {
+        val s=vm.screen.value
+        if((code==KeyEvent.KEYCODE_VOLUME_UP || code==KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            s.page==Page.HOME && s.value("keys")==1) {
+            if(event.repeatCount==0 && held.add(code)) vm.send(Action.Step(if(code==KeyEvent.KEYCODE_VOLUME_UP)1 else -1))
+            return true
         }
-        return super.dispatchKeyEvent(event)
+        return super.onKeyDown(code,event)
+    }
+    override fun onKeyUp(code:Int,event:KeyEvent):Boolean {
+        if(held.remove(code)) return true
+        return super.onKeyUp(code,event)
     }
     override fun onResume(){super.onResume();vm.visible(true)}
     override fun onPause(){vm.visible(false);held.clear();devices.pause();super.onPause()}

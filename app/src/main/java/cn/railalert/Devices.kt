@@ -33,7 +33,7 @@ class LocationService:Service(),LocationListener {
         val pending=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
         try {
             startForeground(5,Notification.Builder(this,"location").setContentTitle("RailAlert · 手机定位中")
-                .setContentText("点按返回设备页停止采集").setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentText("请在设置的设备页停止采集").setSmallIcon(android.R.drawable.ic_menu_mylocation)
                 .setContentIntent(pending).setOngoing(true).build())
             active=true
             status=if(manager.isProviderEnabled("gps")) "等待 GNSS" else "系统定位关闭"
@@ -110,7 +110,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
         }
         if(voice) {
             fun speak(){
-                if(ready) tts?.speak(c.phrase.ifBlank { "模拟上行列车接近" },TextToSpeech.QUEUE_FLUSH,
+                if(ready && am.ringerMode==AudioManager.RINGER_MODE_NORMAL) tts?.speak(c.phrase.ifBlank { "模拟上行列车接近" },TextToSpeech.QUEUE_FLUSH,
                     Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume) },"rail")
                 else error("缺少离线中文语音包")
             }
