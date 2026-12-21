@@ -49,7 +49,9 @@ class LocalTimetableProvider(val trips:List<Trip>,val fetched:Double):TrainDataP
             if(missing)null else abs(target.meters!!-first.meters!!),
             if(reason!="")null else offset.toDouble()+target.arrive,trip.right,fetched,
             "时刻表推算",if(reason!="") Quality.UNKNOWN else if(trip.delay==0) Quality.SCHEDULE_ESTIMATED else Quality.DELAY_ADJUSTED,
-            reason,serviceDate=trip.date.toString(),basis=if(missing)"仅到发时刻" else "沿线里程")
+            reason,serviceDate=trip.date.toString(),planned=offset.toDouble()+target.arrive-trip.delay,
+            timeProgress=((t-first.arrive)/(target.arrive-first.arrive).coerceAtLeast(1)).coerceIn(0.0,1.0).toFloat(),
+            basis=if(missing)"仅到发时刻" else "沿线里程")
     }
     companion object {
         fun parse(bytes:ByteArray,fetched:Double=System.currentTimeMillis()/1000.0):LocalTimetableProvider {

@@ -104,6 +104,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         boardJob?.cancel()
         correctionNote=""
         board=null
+        networkFailed=false
         boardFailure=""
         autoQuery=0L
         val code=stationCode
@@ -265,6 +266,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             }
         }
     }
+    private var networkFailed=false
     private var nextQuery=0L
     private var query:Job?=null
     private var autoQuery=0L
@@ -282,11 +284,13 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             try {
                 val result=withContext(Dispatchers.IO){ PublicDelay.fetch(original) }
                 if(original!==board || setting("source")<3) return@launch
+                networkFailed=false
                 board=result
                 correctionNote=""
                 if(!auto) notifyUser("已匹配 ${result.updates.entries.size} 趟 · 其余沿用图定")
             } catch(e:CancellationException){ throw e }
             catch(e:Exception){
+                if(original===board) networkFailed=true
                 if(original===board && !auto) notifyUser("更新失败或快照过期，保留原数据",true)
             }
         }
@@ -431,6 +435,27 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             range>0->"${formatTime(delta-range)}–${formatTime(delta+range)}"
             else->formatTime(delta)
         }
+        val adjustment=when {
+            !valid -> "--"
+            event?.qualityState!=Quality.DELAY_ADJUSTED -> "未修正"
+            event.planned==null || eta==null -> "无基准"
+            else -> {
+                val seconds=(eta-event.planned).roundToInt()
+                when {
+                    seconds==0 -> "正点"
+                    else -> (if(seconds>0) "晚 " else "早 ")+formatTime(abs(seconds.toDouble()))
+                }
+            }
+        }
+        val note=when {
+            issue!="" -> if(setting("source")==4 && board?.point==null) locationNote else issue
+            !valid -> event?.reason?.ifEmpty { phase.caption }?:"当前无匹配班次"
+            sim() -> if(clock.paused) "模拟暂停" else "模拟运行"
+            national && !watching && networkFailed -> "联网失败 · 保留原数据"
+            event?.observedAt!=null -> "观测于 "+time(event.observedAt)
+            national -> "图定版本 "+board?.edition
+            else -> "本地时刻表"
+        }
         val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
             train?.model?:"--",train?.trainType?:"--",train?.direction?:"--",
             if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
@@ -440,7 +465,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),
-            event?.right?:true,if(valid) event?.progress?:event?.timeProgress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty())
+            event?.right?:true,if(valid) event?.progress?:event?.timeProgress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty(),
+            planned=if(sim()) time(now) else event?.planned?.let(::time)?:"--",
+            adjustment=if(sim()) "${clock.rate} ×" else adjustment,
+            candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",
+            atStation=national && event?.atPoint==false,dataNote=note,
+            timeOnly=event?.progress==null && event?.timeProgress!=null)
         val interval=listOf(0,15,30,60)[setting("repeat")]
         var sounded=false
         for(e in events.sortedByDescending { it==event }) {
@@ -467,11 +497,11 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.4.0     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.4.1     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){
-                3,4->listOf(if(setting("source")==3) "观测点 · 车站" else if(board?.point!=null) "已固定观测点 · 移动后请重新定位" else locationNote, "图定 ${board?.edition?:"--"}  ·  当前区间 ${events.size} 趟",board?.publicStamp?.let {
+                3,4->listOf(if(networkFailed) "联网失败 · 保留原数据" else if(setting("source")==3) "观测点 · 车站" else if(board?.point!=null) "已固定观测点 · 移动后请重新定位" else locationNote, "图定 ${board?.edition?:"--"}  ·  当前区间 ${events.size} 趟",board?.publicStamp?.let {
                     val fresh=board?.updates?.entries?.values?.count { a->now-a.observed in -30.0..900.0 }
                     val status=if(now-it>900) "已过期" else "有效 $fresh 趟"
                     "余票网 · ${time(it.toDouble())} · $status · 未匹配沿用图定"

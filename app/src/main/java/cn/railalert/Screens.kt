@@ -13,7 +13,9 @@ data class Readout(
     val eta:String="00:38", val time:String="18:42:16", val arrival:String="18:42:54",
     val source:String="SIM", val updated:String="18:42:16", val mode:String="AUTO",
     val phase:Phase=Phase.EXPECTED, val reason:String="", val right:Boolean=true,
-    val progress:Float?=.57f, val locked:Boolean=false, val paused:Boolean=false,val basis:String="",val section:String=""
+    val progress:Float?=.57f, val locked:Boolean=false, val paused:Boolean=false,val basis:String="",val section:String="",
+    val planned:String="--",val adjustment:String="未修正",val candidates:String="--",
+    val atStation:Boolean=false,val dataNote:String="",val timeOnly:Boolean=false
 )
 
 val examples = Phase.entries.map {

@@ -47,6 +47,9 @@ class TerminalTest {
         rule.runOnIdle { vm.send(Action.Back) }
         rule.onRoot().performTouchInput { down(percentOffset(.13f,.10f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset.Zero) }
         rule.waitUntil(3000){s.page==Page.DETAIL}
+        rule.onNodeWithText("当前 / 候选").assertIsDisplayed()
+        rule.onNodeWithText("车型").assertIsDisplayed()
+        rule.onNodeWithText("类型").assertIsDisplayed()
         rule.onRoot().performTouchInput { up() }
         rule.waitUntil(3000){s.page==Page.HOME}
         change("scene",7)

@@ -107,6 +107,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
         private set
     fun fromPublic(data:StationUpdates,stamp:Long)=withoutUpdates().also {
         require(stamp>=(publicStamp?:0))
+        if(publicStamp!=null) require(data.revision>=updates.revision)
         it.updates=data
         it.publicStamp=stamp
     }
@@ -157,6 +158,12 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
         val curve=leg.distance?.let { RunningCurve.fit(it,(end-start).toDouble(),leg.number) }
         val arrival=if(target==null) end.toDouble() else start+(curve?.secondsAt(target)?:Double.NaN)
         val length=leg.distance?.times(target?:1.0)
+        val planned=when {
+            target==null -> (zero+leg.arrive).toDouble()
+            update==null -> arrival
+            else -> leg.distance?.let { RunningCurve.fit(it,(leg.arrive-leg.depart).toDouble(),leg.number) }
+                ?.let { zero+leg.depart+it.secondsAt(target) }
+        }
     }
     private var date:LocalDate?=null
     private var runs=emptyList<Run>()
@@ -205,6 +212,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
             TrainEvent(id,train,route,left,run.length,run.arrival,direction!="下行",observed?:published,
                 if(observed==null) "图定推算" else if(publicStamp!=null) "余票网推算" else "修正推算",quality,observedAt=observed,serviceDate=run.day,
                 section=leg.from+" → "+destination+(if(known==null && direction!="--") " · 方向按车次推算" else ""),marker=marker,
+                planned=run.planned,atPoint=point!=null,
                 timeProgress=((now-run.start)/(run.arrival-run.start)).coerceIn(0.0,1.0).toFloat(),
                 basis=when {
                     point!=null->"沿线定点推算"

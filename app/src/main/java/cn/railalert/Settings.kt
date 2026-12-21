@@ -3,7 +3,6 @@ package cn.railalert
 import androidx.compose.foundation.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -130,7 +129,7 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
 @Composable
 private fun NoticeBadge(notice:Notice) {
     val accent=if(notice.warning) Color(0xffffc363) else Color(0xff58df9f)
-    val shape=RoundedCornerShape(0.dp)
+    val shape=RectangleShape
     Row(Modifier.semantics { liveRegion=LiveRegionMode.Polite }
         .background(accent.copy(alpha=.085f),shape).border(1.dp,accent.copy(alpha=.18f),shape)
         .padding(horizontal=11.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,
@@ -155,37 +154,55 @@ private fun NoticeBadge(notice:Notice) {
 
 @Composable
 private fun BoxScope.Detail(r:Readout,wide:Boolean) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.68f)))
-    val shape=RoundedCornerShape(0.dp)
-    Column(Modifier.align(Alignment.Center).widthIn(max=530.dp).fillMaxWidth(if(wide) .88f else .94f)
-        .background(surface,shape).border(P.line,hair,shape).padding(horizontal=18.dp,vertical=14.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text(r.train,color=P.green,fontSize=23.sp,fontWeight=P.strong,
-                maxLines=1,modifier=Modifier.widthIn(max=128.dp),overflow=TextOverflow.Ellipsis)
-            Text(r.line,Modifier.weight(1f),color=P.white,maxLines=1,overflow=TextOverflow.Ellipsis)
-            Text(r.direction,color=quiet,fontSize=14.sp)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.72f)))
+    val missing=r.phase in setOf(Phase.IDLE,Phase.DATA_STALE,Phase.UNAVAILABLE)
+    val columns=if(wide) 4 else 2
+    val compact=wide && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp<360
+    val rowPadding=if(compact) 2.dp else 6.dp
+    val cells=listOf(
+        (if(r.atStation) "预计到站" else "预计通过") to r.arrival,
+        "倒计时" to r.eta,
+        "沿线距离" to r.distance,
+        "估算速度" to r.speed,
+        (if(r.source=="SIM") "模拟时钟" else if(r.atStation) "图定到站" else "图定推算") to r.planned,
+        (if(r.source=="SIM") "回放倍速" else "预计偏差") to r.adjustment,
+        "公里标" to r.km,
+        (if(r.timeOnly) "时间进度" else "距离进度") to (r.progress?.let { "${(100*it).roundToInt()}%" }?:"--"),
+        "车型" to r.model,
+        "类型" to r.kind,
+        "方向" to r.direction,
+        "当前 / 候选" to r.candidates
+    )
+    Column(Modifier.align(Alignment.Center).widthIn(max=660.dp).fillMaxWidth(.94f)
+        .background(P.black).border(P.line,hair)) {
+        Row(Modifier.fillMaxWidth().background(surface),verticalAlignment=Alignment.CenterVertically) {
+            Text(r.train,Modifier.background(if(missing) active else P.green).padding(horizontal=14.dp,vertical=7.dp),
+                color=P.white,fontFamily=P.number,fontSize=21.sp,fontWeight=P.strong,maxLines=1)
+            Text(r.line,Modifier.weight(1f).padding(horizontal=12.dp),color=P.white,
+                fontSize=17.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(r.source,Modifier.padding(end=12.dp),color=P.cyan,fontSize=14.sp)
         }
-        HorizontalDivider(Modifier.padding(vertical=10.dp),color=hair)
-        if(r.section.isNotBlank()) Text(r.section,color=P.cyan,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-        val metrics=listOf("预计经过" to r.arrival,"沿线距离" to r.distance,"估算速度" to r.speed,
-            "车型" to (if(r.model=="--")r.kind else r.model))
-        metrics.chunked(2).forEach { pair->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                pair.forEach { (name,value)->
-                    Column(Modifier.weight(1f).padding(vertical=4.dp)){
-                        Text(name,color=quiet,fontSize=P.small,lineHeight=17.sp)
-                        Text(value,color=if(name=="预计经过") P.amber else P.white,
-                            fontFamily=P.number,fontSize=if(value.length>12)14.sp else 18.sp,
-                            lineHeight=23.sp,maxLines=2)
+        if(r.section.isNotBlank()) Text(r.section,Modifier.padding(horizontal=14.dp,vertical=5.dp),
+            color=quiet,fontSize=P.small,maxLines=1,overflow=TextOverflow.Ellipsis)
+        cells.chunked(columns).forEachIndexed { row,pair->
+            HorizontalDivider(color=hair)
+            Row(Modifier.fillMaxWidth()){
+                pair.forEachIndexed { col,(name,value)->
+                    val unavailable=value in listOf("--","--:--","未修正")
+                    Column(Modifier.weight(1f).padding(horizontal=12.dp,vertical=rowPadding)){
+                        Text(name,color=P.cyan,fontSize=13.sp,lineHeight=16.sp,maxLines=1)
+                        Text(if(value=="--" && name=="车型") "未提供" else value,
+                            color=when {unavailable->quiet;row==0 && col<2->P.amber;else->P.white},
+                            fontFamily=if(value.any { it.isDigit() }) P.number else P.face,
+                            fontSize=if(value.length>11) 13.sp else 17.sp,lineHeight=22.sp,
+                            maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
             }
         }
-        HorizontalDivider(Modifier.padding(vertical=10.dp),color=hair)
-        Row {
-            Text(listOf(r.source,r.basis).filter { it.isNotBlank() }.joinToString(" · "),
-                Modifier.weight(1f),color=P.cyan,fontSize=P.small)
-            Text("更新  "+r.updated,color=quiet,fontSize=P.small)
+        Row(Modifier.fillMaxWidth().background(active).padding(horizontal=12.dp,vertical=8.dp)){
+            Text(r.basis.ifEmpty { if(missing) "数据状态" else r.phase.caption },Modifier.weight(1f),color=P.white,fontSize=P.small,maxLines=1)
+            Text(r.dataNote,color=if(missing || r.dataNote.contains("失败")) P.amber else P.cyan,fontSize=P.small)
         }
     }
 }
@@ -253,7 +270,7 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
             f.key=="play"->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 Chime.entries.forEach { sound->
                     Text(sound.label,Modifier.clickable { choose(sound.ordinal) }.padding(vertical=6.dp)
-                        .background(active,RoundedCornerShape(5.dp)).padding(horizontal=12.dp,vertical=8.dp),
+                        .background(active,RectangleShape).padding(horizontal=12.dp,vertical=8.dp),
                         color=P.cyan,fontSize=15.sp)
                 }
             }
@@ -261,7 +278,7 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
                 Slider(value=i.toFloat(),onValueChange={ if(it.roundToInt()!=i) choose(it.roundToInt()) },
                     modifier=Modifier.weight(1.6f).semantics { contentDescription=f.title },
                     valueRange=0f..10f,steps=9,
-                    thumb={ Box(Modifier.size(5.dp,20.dp).background(P.white,RoundedCornerShape(2.dp))) },
+                    thumb={ Box(Modifier.size(5.dp,20.dp).background(P.white,RectangleShape)) },
                     track={ slider->
                         Canvas(Modifier.fillMaxWidth().height(10.dp)){
                             val unit=size.width/10
@@ -279,9 +296,9 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
                 val on=i==1
                 Text(f.options[i],color=if(on) P.green else quiet,fontSize=14.sp)
                 Box(Modifier.padding(start=10.dp).size(38.dp,20.dp)
-                    .background(if(on) P.green else Color(0xff444b50),RoundedCornerShape(4.dp)).padding(3.dp)) {
+                    .background(if(on) P.green else Color(0xff444b50),RectangleShape).padding(3.dp)) {
                     Box(Modifier.align(if(on) Alignment.CenterEnd else Alignment.CenterStart)
-                        .size(14.dp).background(P.white,RoundedCornerShape(2.dp)))
+                        .size(14.dp).background(P.white,RectangleShape))
                 }
             }
             command->Chevron()
