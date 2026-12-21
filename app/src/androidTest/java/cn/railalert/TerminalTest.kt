@@ -19,7 +19,8 @@ class TerminalTest {
         }
     }
     @Before fun init(){
-        rule.waitUntil(5000){s.read.id.startsWith("sim")}
+        rule.waitUntil(8000){s.read.id!="demo"}
+        change("confirm")
         change("scene",3);change("pause")
     }
     @Test fun keysSwipeAndLock(){
@@ -83,5 +84,45 @@ class TerminalTest {
             Thread.sleep(580)
         }
         assertEquals(Page.AUDIO,s.page)
+    }
+    @Test fun feedbackHasOneSlotAndClearsOnNavigation(){
+        rule.runOnIdle {vm.send(Action.Open(Page.SYSTEM))}
+        change("erase")
+        rule.onNodeWithText("已清空日志").assertIsDisplayed()
+        rule.runOnIdle {vm.send(Action.Open(Page.AUDIO));vm.error("请检查文件格式");vm.error("请检查文件格式")}
+        rule.waitUntil(3000){s.notice?.warning==true}
+        rule.onAllNodesWithText("请检查文件格式").assertCountEquals(1)
+        rule.runOnIdle {vm.send(Action.Open(Page.DISPLAY))}
+        assertNull(s.notice)
+    }
+    @Test fun syncRecoversWithoutRestart(){
+        rule.runOnIdle {vm.send(Action.Open(Page.DATA))}
+        rule.waitUntil(10000){s.stations.containsKey("VNP")}
+        change("source",2)
+        var payload="malformed"
+        rule.runOnIdle {vm.watch {payload.byteInputStream()}}
+        rule.waitUntil(5000){s.syncFailed}
+        assertEquals("--:--",s.read.eta)
+        payload="""{"mode":"snapshot","station":"北京南","revision":1,"changes":{}}"""
+        change("retry")
+        rule.waitUntil(5000){!s.syncFailed && s.info.any {it.startsWith("版本 1")}}
+        change("unwatch")
+        assertFalse(s.watching)
+        assertNull(s.read.progress)
+        change("source",0)
+    }
+    @Test fun disabledControlsAndReset(){
+        change("keys",0)
+        change("swipe",0)
+        val id=s.read.id
+        rule.onRoot().performTouchInput { swipe(percentOffset(.8f,.6f),percentOffset(.2f,.6f),200) }
+        assertEquals(id,s.read.id)
+        change("defaults")
+        rule.onNodeWithText("取消").performClick()
+        assertEquals(0,s.value("keys"))
+        change("defaults")
+        rule.onNodeWithText("确认恢复").performClick()
+        assertEquals(1,s.value("keys"))
+        assertEquals(1,s.value("swipe"))
     }
 }

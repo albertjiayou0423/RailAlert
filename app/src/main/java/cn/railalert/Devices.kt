@@ -91,6 +91,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
             if(testing) error("系统静音或勿扰开启")
             return
         }
+        if(c.key=="buzz" && !vibrator.hasVibrator()) error("此设备不支持振动")
         if((c.vibrate || c.key=="buzz") && vibrator.hasVibrator()) {
             val pattern=listOf(longArrayOf(0,85),longArrayOf(0,75,150,75),longArrayOf(0,320))[s.value("pattern")]
             vibrator.vibrate(VibrationEffect.createWaveform(pattern,-1),attr)
@@ -192,9 +193,10 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
         val power=ctx.getSystemService(PowerManager::class.java).isPowerSaveMode
         val wasOn=ctx.getSharedPreferences("service",0).getBoolean("requested",false)
         val gps=when{!permission->"未获精确权限";wasOn && !LocationService.active->"未运行 · 请重新启动";else->LocationService.status}
+        fun grant(value:Boolean)=if(value)"允许" else "未授权"
         return listOf("手机定位 · $gps   网络 · ${if(online)"已连接" else "未验证或离线"}",
-            "权限  定位 $permission   通知 $notif   麦克风 ${ctx.allowed(Manifest.permission.RECORD_AUDIO)}",
-            "省电 $power   振动 ${if(vibrator.hasVibrator())"支持" else "无硬件"}   麦克风 $level")+
+            "权限    定位 ${grant(permission)}    通知 ${grant(notif)}    麦克风 ${grant(ctx.allowed(Manifest.permission.RECORD_AUDIO))}",
+            "省电 ${if(power)"开启" else "关闭"}   振动 ${if(vibrator.hasVibrator())"支持" else "无硬件"}   麦克风 $level")+
             (if(loc!=null && permission) listOf("%.5f, %.5f   ±%.1f m   %s   %tT".format(loc.latitude,loc.longitude,loc.accuracy,
                 if(loc.hasSpeed()) "%.1f m/s".format(loc.speed) else "--",loc.time)) else emptyList())+
             types.map { (k,v)->"$v   "+(values[k]?:if(sm.getDefaultSensor(k)==null)"无硬件" else "关闭") }

@@ -37,10 +37,9 @@ class LocalTimetableProvider(val trips:List<Trip>,val fetched:Double):TrainDataP
         val duration=(end.arrive-start.depart).coerceAtLeast(1)
         val speed=if(moving && start.meters!=null && end.meters!=null) (end.meters-start.meters)/duration else 0.0
         val position=(start.meters?:0.0)+if(moving) speed*(t-start.depart) else 0.0
-        val missing=trip.stops.any { it.meters==null }
+        val missing=trip.stops.takeWhile { it.sequence<=target.sequence }.any { it.meters==null }
         val reason=when {
-            missing->"缺少沿线里程"
-            trip.limit!=null && abs(speed)>trip.limit->"区间速度超限"
+            !missing && abs(speed)>(trip.limit?:110.0)->"区间速度超限"
             else->""
         }
         val train=SimulatedTrain(trip.id,trip.number,trip.type,trip.model,trip.line,trip.direction,position,abs(speed),0.0,now)
@@ -48,9 +47,9 @@ class LocalTimetableProvider(val trips:List<Trip>,val fetched:Double):TrainDataP
         TrainEvent(trip.id,train,RailwayLine(trip.line,trip.line),
             if(missing)null else ((target.meters?:0.0)-position)*sign,
             if(missing)null else abs(target.meters!!-first.meters!!),
-            if(missing || reason!="")null else offset.toDouble()+target.arrive,trip.right,fetched,
+            if(reason!="")null else offset.toDouble()+target.arrive,trip.right,fetched,
             "时刻表推算",if(reason!="") Quality.UNKNOWN else if(trip.delay==0) Quality.SCHEDULE_ESTIMATED else Quality.DELAY_ADJUSTED,
-            reason,serviceDate=trip.date.toString())
+            reason,serviceDate=trip.date.toString(),basis=if(missing)"仅到发时刻" else "沿线里程")
     }
     companion object {
         fun parse(bytes:ByteArray,fetched:Double=System.currentTimeMillis()/1000.0):LocalTimetableProvider {
@@ -86,9 +85,12 @@ class LocalTimetableProvider(val trips:List<Trip>,val fetched:Double):TrainDataP
                 val path=stops.mapNotNull { it.meters }
                 require(path.zipWithNext().all { it.first<it.second } || path.zipWithNext().all { it.first>it.second }){"里程必须单调"}
                 val date=key.second?.takeIf { it.isNotBlank() }?.let(LocalDate::parse)?:day
+                val delay=a["delay_s"]?.takeIf { it.isNotBlank() }?.toInt()?:0
+                val limit=a["limit_kmh"]?.takeIf { it.isNotBlank() }?.toDouble()
+                require(delay in -86400..604800 && (limit==null || limit in 1.0..500.0)){"晚点或限速字段异常"}
                 Trip("${key.first}@$date",a["line"].orEmpty().ifBlank { "未知线路" },a["number"].orEmpty().ifBlank { key.first },
-                    a["direction"]?:"未知",a["screen"]!="left",stops,date,a["delay_s"]?.toIntOrNull()?:0,
-                    a["limit_kmh"]?.toDoubleOrNull()?.div(3.6),a["type"]?:"--",a["model"]?:"--")
+                    a["direction"]?:"未知",a["screen"]!="left",stops,date,delay,
+                    limit?.div(3.6),a["type"]?:"--",a["model"]?:"--")
             }
             return LocalTimetableProvider(result,fetched)
         }

@@ -58,14 +58,14 @@ class StationIndex(private val open:(String)->InputStream) {
         val segments=JsonParser.parseString(row).asJsonArray.map { item->
             val a=item.asJsonArray
             Segment(a[0].asString,a[1].asString,dates.getValue(a[2].asString),a[3].asString,
-                a[4].asInt,a[5].asInt,a[6].asDouble)
+                a[4].asInt,a[5].asInt,a[6].takeUnless { it.isJsonNull }?.asDouble,a[7].asString)
         }
         return StationBoard(stations.getValue(code),segments,LocalDate.parse(version,BASIC_ISO_DATE))
     }
 }
 
 data class Segment(val id:String,val number:String,val dates:Set<String>,val from:String,
-    val depart:Int,val arrive:Int,val distance:Double)
+    val depart:Int,val arrive:Int,val distance:Double?,val method:String="shape")
 
 data class Adjustment(val departure:Int,val arrival:Int,val cancelled:Boolean,val observed:Long)
 
@@ -73,6 +73,7 @@ data class Adjustment(val departure:Int,val arrival:Int,val cancelled:Boolean,va
 data class StationUpdates(val revision:Long=0,val entries:Map<String,Adjustment> = emptyMap())
 
 class StationBoard(val station:String,private val segments:List<Segment>,val edition:LocalDate):TrainDataProvider {
+    fun withoutUpdates()=StationBoard(station,segments,edition)
     var updates=StationUpdates()
         private set
     fun corrected(body:String,now:Long)=StationBoard(station,segments,edition).also {
@@ -116,7 +117,7 @@ class StationBoard(val station:String,private val segments:List<Segment>,val edi
     private data class Run(val leg:Segment,val day:String,val zero:Long,val update:Adjustment?) {
         val start=zero+leg.depart+(update?.departure?:0)
         val end=zero+leg.arrive+(update?.arrival?:0)
-        val curve=RunningCurve.fit(leg.distance,(end-start).toDouble(),leg.number)
+        val curve=leg.distance?.let { RunningCurve.fit(it,(end-start).toDouble(),leg.number) }
     }
     private var date:LocalDate?=null
     private var runs=emptyList<Run>()
@@ -137,8 +138,9 @@ class StationBoard(val station:String,private val segments:List<Segment>,val edi
         }
         return runs.asSequence().filter { now>=it.start && now<it.end+3 }.map { run->
             val leg=run.leg
-            val motion=run.curve?.at(now-run.start)
-            val left=motion?.let { (leg.distance-it.distance).coerceIn(0.0,leg.distance) }
+            val curve=run.curve
+            val motion=curve?.at(now-run.start)
+            val left=if(curve!=null && motion!=null) (curve.length-motion.distance).coerceIn(0.0,curve.length) else null
             val route=RailwayLine(leg.from+"-"+station,leg.from+" → "+station)
             val type=when(leg.number.firstOrNull()){
                 'G'->"高速动车组";'D'->"动车组";'C'->"城际列车";'S'->"市郊列车"
@@ -154,7 +156,13 @@ class StationBoard(val station:String,private val segments:List<Segment>,val edi
                 else->Quality.DELAY_ADJUSTED
             }
             TrainEvent(id,train,route,left,leg.distance,run.end.toDouble(),true,observed?:published,
-                if(observed==null) "图定推算" else "修正推算",quality,observedAt=observed,serviceDate=run.day)
+                if(observed==null) "图定推算" else "修正推算",quality,observedAt=observed,serviceDate=run.day,
+                basis=when {
+                    motion==null->"仅到发时刻"
+                    leg.method=="peers"->"同区间估算"
+                    leg.method=="previous"->"轨迹 · ${edition.minusDays(1)}"
+                    else->"线路轨迹"
+                })
         }.toList()
     }
 }

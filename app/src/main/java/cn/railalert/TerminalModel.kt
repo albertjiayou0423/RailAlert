@@ -33,9 +33,50 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private val stationKey=stringPreferencesKey("station")
     private var boardJob:Job?=null
     private var boardFailure=""
+    private var sync:StationFileProvider?=null
+    private var reading:Job?=null
+    private var retryAt=0L
+    private var failures=0
+    private var syncState=""
+    private fun stopWatching(){
+        reading?.cancel()
+        reading=null
+        sync=null
+        retryAt=0L
+        failures=0
+        syncState=""
+    }
+    fun watch(open:()->java.io.InputStream){
+        val baseline=board
+        if(baseline==null || setting("source")!=2){error("请先选择推算车站");return}
+        stopWatching()
+        sync=StationFileProvider(baseline,open)
+        syncState="正在读取修正文件"
+    }
+    private fun poll(){
+        val provider=sync?:return
+        if(reading?.isActive==true || SystemClock.elapsedRealtime()<retryAt) return
+        reading=viewModelScope.launch {
+            try {
+                val version=provider.refresh(provider.revision)
+                if(failures>0) notifyUser("文件同步已恢复")
+                failures=0
+                syncState="版本 $version · 每 30 秒读取一次，未修正的车次沿用图定"
+                retryAt=SystemClock.elapsedRealtime()+30_000
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                if(provider!==sync || !isActive) return@launch
+                val wait=provider.retrySeconds(++failures)
+                syncState="文件不可用或版本不连续 · ${wait} 秒后重试"
+                if(failures==1) error("同步失败，请检查站名和修正版本")
+                retryAt=SystemClock.elapsedRealtime()+wait*1000L
+            }
+        }
+    }
     private fun loadBoard() {
+        stopWatching()
         boardJob?.cancel()
-        sourceNote=""
+        correctionNote=""
         board=null
         boardFailure=""
         val code=stationCode
@@ -67,6 +108,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private val errors=ArrayDeque<String>()
     private var device=emptyList<String>()
     private var sourceNote=""
+    private var correctionNote=""
     private var foreground=false
     private var initialized=false
     private var loading:Job?=null
@@ -89,6 +131,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(file.exists()) load { file.readBytes() }
             while(isActive) {
                 if(foreground) {
+                    if(setting("source")==2) poll()
                     val current=table
                     val now=System.currentTimeMillis()/1000.0
                     if(setting("source")==1 && current!=null && now.toLong()!=lastSecond) {
@@ -106,15 +149,22 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     }
     fun visible(on:Boolean){
         foreground=on
+        if(!on) reading?.cancel()
         if(!on && page==Page.DETAIL) page=Page.HOME
     }
     fun devices(lines:List<String>){ device=lines }
-    private var message=""
+    private var message:Notice?=null
     private var until=0L
+    private fun notifyUser(text:String,warning:Boolean=false) {
+        val now=SystemClock.elapsedRealtime()
+        val next=Notice(text,warning)
+        if(message==next && now<until) return
+        message=next
+        until=now+if(warning) 3800 else 2200
+    }
     fun error(text:String){
         record(text,true)
-        message=text
-        until=SystemClock.elapsedRealtime()+3200
+        notifyUser(text,true)
     }
     private fun save() {
         val copy=prefs.toMap()
@@ -142,8 +192,10 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     }
                     require(current===board){"车站已切换，请重新导入"}
                     board=next
-                    sourceNote="修正版本 ${next.updates.revision} · ${next.updates.entries.size} 趟"
-                    if(setting("source")!=3){prefs["source"]=3;reset();save()}
+                    sourceNote=table?.let { "已缓存 ${it.trips.size} 趟" }.orEmpty()
+                    correctionNote="修正版本 ${next.updates.revision} · ${next.updates.entries.size} 趟"
+                    notifyUser("已载入修正 · ${next.updates.entries.size} 趟")
+                    if(setting("source")!=3){stopWatching();prefs["source"]=3;reset();save()}
                     return@launch
                 }
                 val next=withContext(Dispatchers.IO) {
@@ -160,15 +212,18 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 schedule=emptyList()
                 lastSecond=-1
                 sourceNote="已导入 ${next.trips.size} 趟 · 里程单位须为米"
-                if(importing) { prefs["source"]=1; save(); reset() }
+                if(importing) { stopWatching();prefs["source"]=1; save(); reset();notifyUser("已导入 ${next.trips.size} 趟列车") }
             } catch(e:CancellationException){ throw e }
             catch(e:Exception) {
-                sourceNote="导入失败 · ${e.message?.take(90)?:"文件格式错误"}"
-                error(sourceNote)
+                record("导入失败 · ${e.message?.take(90)?:"文件格式错误"}",true)
+                val detail=e.message.orEmpty().takeIf { it.length<=24 && it.any { c->c in '一'..'龥' } }
+                sourceNote="导入失败 · ${detail?:"请检查文件格式"}"
+                notifyUser(sourceNote,true)
             }
         }
     }
     private fun reset(){
+        if(setting("source")!=2) stopWatching()
         clock.reset()
         clock.rate=listOf(.5,1.0,2.0,5.0,10.0)[setting("rate")]
         demo=DemoTrainDataProvider(setting("scene"))
@@ -181,16 +236,18 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     }
     fun send(action:Action) {
         if(!initialized) return
+        val oldPage=page
         when(action){
             is Action.Station->if(catalogIndex?.stations?.containsKey(action.code)==true){
                 stationCode=action.code
-                prefs["source"]=3
+                if(setting("source")!=2) prefs["source"]=3
                 loadBoard()
                 reset()
                 save()
             }
             is Action.Open->if(!locked) page=action.page
-            Action.Back->if(confirm) confirm=false else page=if(page in categories && setting("orientation")==1) Page.MENU else Page.HOME
+            Action.Back->if(confirm) confirm=false else page=if(page in categories &&
+                app.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT) Page.MENU else Page.HOME
             is Action.Step->if(page==Page.HOME && events.size>1) {
                 selector.step(events,action.by)
                 manualSince=SystemClock.elapsedRealtime()
@@ -202,7 +259,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     "unlock"->locked=false
                     "lock"->{ locked=true;page=Page.HOME }
                     "settings"->page=Page.MENU
-                    "pause"->if(sim()) clock.paused=!clock.paused
+                    "pause"->if(sim()) clock.paused=!clock.paused else notifyUser("仅模拟模式支持暂停",true)
                     "start","reset"->{
                         prefs["source"]=0
                         save()
@@ -210,15 +267,21 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                         clock.paused=k=="reset"
                         if(k=="start") page=Page.HOME
                     }
-                    "erase"->{log.clear();errors.clear()}
-                    "clear"->{loading?.cancel();file.delete();table=null;schedule=emptyList();sourceNote="缓存已清除"}
+                    "erase"->{log.clear();errors.clear();notifyUser("已清空日志")}
+                    "clear"->{
+                        loading?.cancel()
+                        if(file.exists() && !file.delete()) error("缓存未能清除，请重试")
+                        else {table=null;schedule=emptyList();sourceNote="";notifyUser("已清除本地缓存")}
+                    }
                     "defaults"->confirm=true
                     "confirm"->{prefs.clear();stationCode="VNP";loadBoard();save();confirm=false;clock.paused=false;reset();page=Page.HOME}
                     "play"->{
                         until=0L
                         commands.trySend(Cue(k,chime=Chime.entries[action.index]))
                     }
-                    "buzz","import","mic","gps","sensors"->commands.trySend(Cue(k))
+                    "unwatch"->{stopWatching();notifyUser("已停止文件同步")}
+                    "retry"->{retryAt=0L;poll()}
+                    "watch","buzz","import","mic","gps","sensors"->commands.trySend(Cue(k))
                     else->if(k.startsWith("inject")){
                         if(!sim()){prefs["source"]=0;save();reset()}
                         demo.inject(k.last().digitToInt(),clock.sample(),selector.active)
@@ -239,6 +302,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 }
             }
         }
+        if(page!=oldPage) until=0L
         tick()
     }
     private fun tick(){
@@ -246,18 +310,22 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val now=if(sim()) clock.sample() else System.currentTimeMillis()/1000.0
         val origin=if(sim()) 18*3600+42*60+16 else 8*3600
         fun time(t:Double)=formatTime((t+origin)%86400,true)
-        val national=setting("source")==3
-        val source=when(setting("source")){0->"SIM";1->"时刻表推算";3->"图定推算";else->"授权源"}
+        val watching=setting("source")==2
+        val national=watching || setting("source")==3
+        val source=when(setting("source")){0->"SIM";1->"时刻表推算";3->"图定推算";else->"文件同步"}
         val issue=when {
             national && board==null->boardFailure.ifEmpty { "加载车站数据" }
             national && catalogIndex?.valid(java.time.LocalDate.now(china))!=true->"超出图定日期"
-            setting("source")==2->"未配置授权接口"
+            watching && sync==null->"尚未选择修正文件"
+            watching && failures>0->"修正同步中断"
+            watching && sync?.revision==0L->"等待读取修正"
             setting("source")==1 && table==null->"未导入时刻表"
             else->""
         }
         val raw=when {
             sim()->demo.events(now)
             issue!=""->emptyList()
+            watching->sync?.events(now).orEmpty()
             national->board?.events(now).orEmpty()
             else->schedule
         }
@@ -284,12 +352,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             train?.model?:"--",train?.trainType?:"--",train?.direction?:"--",
             if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
             if(valid && train!=null && event.remainingDistance!=null) "${(train.speedMetersPerSecond*3.6).roundToInt()} KM/H" else "--",
-            if(valid && train!=null && !national) kilometer(train.positionMeters) else "--",countdown,time(now),
+            if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
             if(valid && eta!=null) (if(range>0) "${time(eta-range)}–${time(eta+range)}" else time(eta)) else "--",
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),
-            event?.right?:true,if(valid) event?.progress else null,locked,sim() && clock.paused)
+            event?.right?:true,if(valid) event?.progress else null,locked,sim() && clock.paused,event?.basis.orEmpty())
         val interval=listOf(0,15,30,60)[setting("repeat")]
         var sounded=false
         for(e in events.sortedByDescending { it==event }) {
@@ -304,20 +372,27 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             record("${r.time}  提醒 · ${e.train.trainNumber} ${p.caption}")
             if(!foreground || sounded) continue
             val speak=enabled("voice") && (setting("frequency")==2 || changed && (setting("frequency")==1 || p==Phase.APPROACHING))
-            val phrase=(if(sim()) "模拟" else "时刻表推算")+e.train.trainNumber+e.direction+
-                if(p==Phase.APPROACHING) "列车接近" else "列车"+p.caption
+            val identifier=(if(sim()) "模拟" else "时刻表推算，")+e.train.trainNumber+
+                if(e.direction in listOf("上行","下行")) e.direction else ""
+            val phrase=identifier+when(p){
+                Phase.APPROACHING->"列车接近"
+                Phase.DATA_STALE->"数据已过期，无法继续估算"
+                Phase.UNAVAILABLE->"无法估算到达时间"
+                else->"列车"+p.caption
+            }
             commands.trySend(Cue("alert",phrase,enabled("tone"),speak,changed && enabled("vibrate"),Chime.forState(p)))
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.2.0     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.3.0     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){
-                3->listOf("图定 ${board?.edition?:"--"}  ·  当前区间 ${events.size} 趟  ·  无联网正晚点",sourceNote,
+                3->listOf("图定 ${board?.edition?:"--"}  ·  当前区间 ${events.size} 趟  ·  无联网正晚点",correctionNote,
                     "中国铁路 GTFS · wensimehrp · CC BY 4.0 · 轨迹与时刻经处理")
                 1->listOf(sourceNote,"GTFS 沿线距离须用米，默认以终到站为观测点。")
-                2->listOf("授权接口未配置")
+                2->listOf(syncState.ifEmpty { "选择与本站匹配的授权 JSON 修正文件，仅在前台读取。" },
+                    "切换车站、数据源或重启会停止同步。仅接收推算修正，无实测确认。")
                 else->listOf("模拟场景 · 可在模拟控制中切换")
             }
             Page.DEBUG->listOf("当前 ${r.train}   $source   ${r.time}   更新 ${r.updated}",selector.reason,
@@ -325,6 +400,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             else->emptyList()
         }
         state.value=Screen(r,page,prefs+("follow" to if(selector.manual) 1 else 0),info,confirm,pulse,
-            if(wall<until) message else "",if(page==Page.DATA) catalogIndex?.stations.orEmpty() else emptyMap(),stationCode)
+            if(wall<until) message else null,if(page==Page.DATA) catalogIndex?.stations.orEmpty() else emptyMap(),stationCode,
+            sync!=null,failures>0)
     }
 }

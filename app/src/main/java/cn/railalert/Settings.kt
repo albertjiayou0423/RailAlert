@@ -1,6 +1,12 @@
 package cn.railalert
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -62,7 +69,13 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                 if(selected==Page.DEVICE || selected==Page.HAPTIC || selected==Page.SYSTEM)
                                     Info(s.info)
                                 pages.getValue(selected).forEach { f->
-                                    if(selected!=Page.DATA || f.key!="clear" || s.value("source")==1)
+                                    if(when(f.key){
+                                        "watch"->s.value("source")==2
+                                        "unwatch"->s.watching
+                                        "retry"->s.syncFailed
+                                        "clear"->s.value("source")==1
+                                        else->true
+                                    })
                                         Control(f,s,send)
                                 }
                                 if(selected==Page.DATA || selected==Page.DEBUG) Info(s.info)
@@ -72,8 +85,6 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                         }
                     }
                 }
-                if(s.notice.isNotEmpty()) Text(s.notice,Modifier.align(Alignment.BottomCenter)
-                    .background(active).padding(P.gap),color=P.amber)
             }
             if(s.dialog) AlertDialog(onDismissRequest={send(Action.Back)},shape=RectangleShape,
                 title={Text("恢复默认设置？")},text={Text("重置参数并重新开始模拟，保留导入文件。")},
@@ -94,8 +105,18 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
     val title=if(wide && s.page in categories) "设置中心" else s.page.title
     Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=16.dp),
         verticalAlignment=Alignment.CenterVertically) {
-        Text(title,Modifier.weight(1f),fontWeight=P.strong,color=P.white,fontSize=20.sp)
-        if(wide) Text(s.read.time,Modifier.padding(end=22.dp),color=quiet,fontFamily=P.number,fontSize=P.label)
+        if(wide) Text(title,fontWeight=P.strong,color=P.white,fontSize=20.sp)
+        val duration=if(s.value("reduce")==1) 0 else 145
+        Crossfade(s.notice,Modifier.weight(1f).padding(start=if(wide)12.dp else 0.dp,end=12.dp),
+            animationSpec=tween(duration),label="操作反馈") { notice->
+            Box(Modifier.fillMaxWidth(),contentAlignment=if(wide) Alignment.CenterEnd else Alignment.CenterStart) {
+                when {
+                    notice!=null->NoticeBadge(notice)
+                    wide->Text(s.read.time,color=quiet,fontFamily=P.number,fontSize=P.label)
+                    else->Text(title,fontWeight=P.strong,color=P.white,fontSize=20.sp)
+                }
+            }
+        }
         Text(if(!wide && s.page in categories)"返回" else "返回终端",
             Modifier.clickable { send(Action.Back) }.padding(vertical=12.dp),color=P.cyan,fontSize=P.label)
     }
@@ -103,22 +124,63 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
 }
 
 @Composable
-private fun BoxScope.Detail(r:Readout,wide:Boolean) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.56f)))
-    Column(Modifier.align(Alignment.Center).fillMaxWidth(if(wide) .69f else .94f)
-        .background(surface).border(P.line,hair).padding(horizontal=18.dp,vertical=10.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(r.train,Modifier.weight(1f),color=P.green,fontSize=22.sp,fontWeight=P.strong)
-            Text(r.line+"  "+r.direction,color=P.white,maxLines=1)
-        }
-        HorizontalDivider(Modifier.padding(vertical=6.dp),color=hair)
-        listOf("车型" to (r.model+"   "+r.kind),"沿线距离" to r.distance,
-            "估算速度" to r.speed,"预计经过" to r.arrival,"数据来源" to r.source,
-            "数据更新" to r.updated).forEach { (k,v)->
-            Row(Modifier.fillMaxWidth().padding(vertical=3.dp)) {
-                Text(k,Modifier.weight(1f),color=P.cyan)
-                Text(v,color=P.white)
+private fun NoticeBadge(notice:Notice) {
+    val accent=if(notice.warning) Color(0xffffc363) else Color(0xff58df9f)
+    val shape=RoundedCornerShape(8.dp)
+    Row(Modifier.semantics { liveRegion=LiveRegionMode.Polite }
+        .background(accent.copy(alpha=.085f),shape).border(1.dp,accent.copy(alpha=.18f),shape)
+        .padding(horizontal=11.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Canvas(Modifier.size(16.dp)){
+            val d=size.width
+            val stroke=d*.095f
+            val cap=StrokeCap.Round
+            drawCircle(accent,d*.45f,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            if(notice.warning) {
+                drawLine(accent,Offset(d*.5f,d*.27f),Offset(d*.5f,d*.53f),stroke,cap)
+                drawCircle(accent,d*.06f,Offset(d*.5f,d*.72f))
+            } else {
+                drawLine(accent,Offset(d*.27f,d*.5f),Offset(d*.43f,d*.65f),stroke,cap)
+                drawLine(accent,Offset(d*.43f,d*.65f),Offset(d*.74f,d*.34f),stroke,cap)
             }
+        }
+        Text(notice.text,color=P.white,fontWeight=FontWeight.Medium,fontSize=14.sp,
+            lineHeight=18.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun BoxScope.Detail(r:Readout,wide:Boolean) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.68f)))
+    val shape=RoundedCornerShape(10.dp)
+    Column(Modifier.align(Alignment.Center).widthIn(max=530.dp).fillMaxWidth(if(wide) .88f else .94f)
+        .background(surface,shape).border(P.line,hair,shape).padding(horizontal=18.dp,vertical=14.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Text(r.train,color=Color(0xff58df9f),fontSize=23.sp,fontWeight=P.strong,
+                maxLines=1,modifier=Modifier.widthIn(max=128.dp),overflow=TextOverflow.Ellipsis)
+            Text(r.line,Modifier.weight(1f),color=P.white,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(r.direction,color=quiet,fontSize=14.sp)
+        }
+        HorizontalDivider(Modifier.padding(vertical=10.dp),color=hair)
+        val metrics=listOf("预计经过" to r.arrival,"沿线距离" to r.distance,"估算速度" to r.speed,
+            "车型" to (if(r.model=="--")r.kind else r.model))
+        metrics.chunked(2).forEach { pair->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                pair.forEach { (name,value)->
+                    Column(Modifier.weight(1f).padding(vertical=4.dp)){
+                        Text(name,color=quiet,fontSize=P.small,lineHeight=17.sp)
+                        Text(value,color=if(name=="预计经过") P.amber else P.white,
+                            fontFamily=P.number,fontSize=if(value.length>12)14.sp else 18.sp,
+                            lineHeight=23.sp,maxLines=2)
+                    }
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical=10.dp),color=hair)
+        Row {
+            Text(listOf(r.source,r.basis).filter { it.isNotBlank() }.joinToString(" · "),
+                Modifier.weight(1f),color=P.cyan,fontSize=P.small)
+            Text("更新  "+r.updated,color=quiet,fontSize=P.small)
         }
     }
 }
@@ -126,7 +188,7 @@ private fun BoxScope.Detail(r:Readout,wide:Boolean) {
 @Composable
 private fun Quick(s:Screen,wide:Boolean,send:Send) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=18.dp)) {
-        quickFields.chunked(if(wide)2 else 1).forEach { items->
+        quickFields.filter { it.key!="pause" || s.value("source")==0 }.chunked(if(wide)2 else 1).forEach { items->
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
                 items.forEach { f->Column(Modifier.weight(1f)) { Control(f,s,send,quick=true) } }
             }
@@ -134,6 +196,21 @@ private fun Quick(s:Screen,wide:Boolean,send:Send) {
     }
 }
 
+@Composable
+private fun Chevron(expanded:Boolean?=null) {
+    Canvas(Modifier.padding(start=10.dp).size(12.dp)){
+        val d=size.width
+        val (start,mid,end)=when(expanded){
+            null->Triple(Offset(.35f,.15f),Offset(.7f,.5f),Offset(.35f,.85f))
+            true->Triple(Offset(.15f,.67f),Offset(.5f,.33f),Offset(.85f,.67f))
+            false->Triple(Offset(.15f,.33f),Offset(.5f,.67f),Offset(.85f,.33f))
+        }
+        drawLine(quiet,start*d,mid*d,1.5.dp.toPx(),StrokeCap.Round)
+        drawLine(quiet,mid*d,end*d,1.5.dp.toPx(),StrokeCap.Round)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
     val i=if(f.options.isEmpty()) 0 else s.value(f.key)
@@ -146,7 +223,12 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
     fun choose(j:Int){ expanded=false;send(Action.Change(f.key,j)) }
     val tap=when(f.key){
         "play","level"->Modifier
-        else->Modifier.clickable {
+            else->Modifier.semantics {
+                if(binary) {
+                    role=Role.Switch
+                    toggleableState=if(i==1) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off
+                }
+            }.clickable {
             when {
                 f.options.isEmpty()->choose(0)
                 f.options.size==2->choose(1-i)
@@ -165,12 +247,26 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
         when {
             f.key=="play"->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 Chime.entries.forEach { sound->
-                    Text(sound.label,Modifier.background(active).clickable { choose(sound.ordinal) }
-                        .padding(horizontal=12.dp,vertical=8.dp),color=P.cyan,fontSize=15.sp)
+                    Text(sound.label,Modifier.clickable { choose(sound.ordinal) }.padding(vertical=6.dp)
+                        .background(active,RoundedCornerShape(5.dp)).padding(horizontal=12.dp,vertical=8.dp),
+                        color=P.cyan,fontSize=15.sp)
                 }
             }
             f.key=="level"->{
-                Slider(i.toFloat(),{ choose(it.roundToInt()) },Modifier.weight(1.6f),valueRange=0f..10f,steps=9)
+                Slider(value=i.toFloat(),onValueChange={ if(it.roundToInt()!=i) choose(it.roundToInt()) },
+                    modifier=Modifier.weight(1.6f).semantics { contentDescription=f.title },
+                    valueRange=0f..10f,steps=9,
+                    thumb={ Box(Modifier.size(5.dp,20.dp).background(P.white,RoundedCornerShape(2.dp))) },
+                    track={ slider->
+                        Canvas(Modifier.fillMaxWidth().height(10.dp)){
+                            val unit=size.width/10
+                            repeat(10){ n->
+                                drawRect(if(n<slider.value) P.cyan else Color(0xff343b40),
+                                    Offset(n*unit+1.dp.toPx(),0f),
+                                    androidx.compose.ui.geometry.Size((unit-2.dp.toPx()).coerceAtLeast(0f),size.height))
+                            }
+                        }
+                    })
                 Text(f.options[i],Modifier.width(50.dp),color=P.white,fontFamily=P.number,
                     textAlign=androidx.compose.ui.text.style.TextAlign.End,fontSize=14.sp)
             }
@@ -178,15 +274,15 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
                 val on=i==1
                 Text(f.options[i],color=if(on) P.green else quiet,fontSize=14.sp)
                 Box(Modifier.padding(start=10.dp).size(38.dp,20.dp)
-                    .background(if(on) P.green else Color(0xff444b50)).padding(3.dp)) {
+                    .background(if(on) P.green else Color(0xff444b50),RoundedCornerShape(4.dp)).padding(3.dp)) {
                     Box(Modifier.align(if(on) Alignment.CenterEnd else Alignment.CenterStart)
-                        .size(14.dp).background(P.white))
+                        .size(14.dp).background(P.white,RoundedCornerShape(2.dp)))
                 }
             }
-            command->Text("›",color=P.cyan,fontSize=23.sp)
+            command->Chevron()
             else->{
                 Text(f.options[i],color=P.cyan,fontSize=P.label,fontWeight=P.strong)
-                Text(if(f.options.size==2)"  ⇄" else if(expanded)"  −" else "  ﹀",color=quiet,fontSize=P.small)
+                Chevron(if(f.options.size==2) null else expanded)
             }
         }
     }
@@ -208,7 +304,8 @@ private fun StationPicker(s:Screen,send:Send) {
     Row(Modifier.fillMaxWidth().clickable { show=true }.heightIn(min=52.dp),
         verticalAlignment=Alignment.CenterVertically) {
         Text("推算到站",Modifier.weight(1f),color=P.white)
-        Text((s.stations[s.station]?:"选择车站")+"  ›",color=P.cyan,fontWeight=P.strong)
+        Text(s.stations[s.station]?:"选择车站",color=P.cyan,fontWeight=P.strong)
+        Chevron()
     }
     HorizontalDivider(color=hair)
     if(show) Dialog(onDismissRequest={show=false}) {

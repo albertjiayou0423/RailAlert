@@ -18,3 +18,10 @@ Windows，Corretto 17，Gradle 8.10.2，AGP 8.8.2，SDK 35。Android 11 API 30 x
 - assembleDebug、assembleDebugAndroidTest、testDebugUnitTest 和 lintDebug 均通过。20 项 JVM 测试全部通过，含三类提示音的两种音色、曲线连续性和边界、跨午夜、真实打包数据读取、正晚点修正与撤销。Lint 0 错误、9 警告。APK v2 签名校验通过。
 - Android 17 上 connectedDebugAndroidTest 的 5 个用例通过。接入增量修正后的最终包在独立 Qa17 模拟器用 AndroidJUnitRunner 再跑相同 5 个用例，全部通过。含站点选择和三项试听按钮。人工复核了主屏、声音设置、站点选择和北京南图定推算，检查图仅在内存处理。
 - 试听了由应用合成器生成的 6 段 PCM。自动化测试验证波形边界与按钮响应，未验证实体手机扬声器、蓝牙输出和中文引擎。图定推算未与现场轨迹校准。
+
+## 0.3.0 · 2026-12-21
+
+- Android 17 API 37 专用模拟器。assembleDebug、assembleDebugAndroidTest、23 项 JVM 测试和 8 项 AndroidJUnitRunner 测试通过。Lint 0 错误、9 警告，APK v2 签名通过。
+- 复核横屏与竖屏、强制停止再启动后的方向偏好、系统字号 135% 的主屏与数据源页。验证画面只在内存查看。设备用例包括九个模拟场景、设置恢复与取消、禁用切车、提示和同步中断后恢复。
+- 使用系统文件选择器打开北京南空修正快照，外部写入下一版本补丁后确认前台自动更新。仅验证文件链路，未接入外部实时服务。tools/verify_feed.py 检查全部区间的站点、服务日、时间、里程、重复键和曲线可用性。
+- 移除模拟器内的测试文件后，下一轮读取出现同步失败提示。恢复同一文件并点「重新读取文件」，版本 2 恢复，页头显示绿色确认。已清理测试文件。

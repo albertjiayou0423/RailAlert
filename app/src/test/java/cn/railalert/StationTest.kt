@@ -7,6 +7,39 @@ import java.time.LocalDate
 import kotlin.math.abs
 
 class StationTest {
+    @Test fun synchronizedInputAndRecovery()=kotlinx.coroutines.runBlocking {
+        val day=LocalDate.of(2026,12,20)
+        val time=day.atStartOfDay(china).toEpochSecond()+120
+        val board=StationBoard("观测",listOf(Segment("G","G1",setOf("20261220"),"上站",0,600,12000.0,"peers")),day)
+        var text="""{"station":"观测","mode":"snapshot","revision":12,"changes":{"20261220/G1":{"observed":"${java.time.Instant.ofEpochSecond(time)}","arrive_s":30}}}"""
+        val provider=StationFileProvider(board,{text.byteInputStream()},{time})
+        assertTrue(provider.events(time.toDouble()).isEmpty())
+        assertEquals(12L,provider.refresh(0))
+        assertEquals(12L,provider.refresh(12))
+        text=text.replace("30}","40}")
+        assertTrue(runCatching {provider.refresh(12)}.isFailure)
+        val event=provider.events(time.toDouble()).single()
+        assertEquals("同区间估算",event.basis)
+        assertEquals(Quality.DELAY_ADJUSTED,event.qualityState)
+        text="""{"station":"观测","mode":"patch","revision":13,"base":11,"changes":{}}"""
+        assertTrue(runCatching {provider.refresh(12)}.isFailure)
+        assertEquals(12L,provider.revision)
+        text="""{"station":"观测","mode":"patch","revision":13,"base":12,"changes":{"20261220/G1":null}}"""
+        assertEquals(13L,provider.refresh(12))
+        assertEquals(Quality.SCHEDULE_ESTIMATED,provider.events(time.toDouble()).single().qualityState)
+        assertEquals(900,provider.retrySeconds(20))
+    }
+
+    @Test fun timeOnlyService() {
+        val day=LocalDate.of(2026,12,20)
+        val now=day.atStartOfDay(china).toEpochSecond()+10.0
+        val event=StationBoard("观测",listOf(Segment("A","G1",setOf("20261220"),"前站",0,120,null,"schedule")),day)
+            .events(now).single()
+        assertEquals(110.0,event.estimatedArrivalTime!!-now,.001)
+        assertNull(event.progress)
+        assertNull(event.remainingDistance)
+        assertEquals("仅到发时刻",event.basis)
+    }
     @Test fun versionedStationChanges(){
         val date=LocalDate.of(2026,12,20)
         val original=StationBoard("测试站",listOf(Segment("A","G1",setOf("20261220"),"上站",0,3600,60000.0)),date)

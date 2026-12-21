@@ -25,6 +25,12 @@ class MainActivity:ComponentActivity(){
     private val vm by viewModels<TerminalModel>()
     private val devices by lazy { Devices(this,vm::error) }
     private val held=mutableSetOf<Int>()
+    private val watch=registerForActivityResult(OpenDocument()){ uri->
+        if(uri!=null){
+            val resolver=applicationContext.contentResolver
+            vm.watch { requireNotNull(resolver.openInputStream(uri)) }
+        }
+    }
     private val pick=registerForActivityResult(OpenDocument()){ uri->
         if(uri!=null) vm.load(true) {
             contentResolver.openInputStream(uri)!!.use { input->
@@ -53,6 +59,7 @@ class MainActivity:ComponentActivity(){
     }
     private fun execute(c:Cue){
         when(c.key){
+            "watch"->watch.launch(arrayOf("application/json","text/plain"))
             "import"->pick.launch(arrayOf("*/*"))
             "sensors"->devices.sensors()
             "gps"->if(LocationService.active) gps() else location.launch(

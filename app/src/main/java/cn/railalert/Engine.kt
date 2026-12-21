@@ -14,7 +14,8 @@ data class TrainEvent(val eventId:String,val train:SimulatedTrain,val line:Railw
     val remainingDistance:Double?,val initialDistance:Double?,val estimatedArrivalTime:Double?,
     val right:Boolean,val updatedAt:Double,val dataSource:String="SIM",val qualityState:Quality=Quality.SIMULATED,
     val reason:String="",val uncertainty:Int=0,val observedAt:Double?=null,val fetchedAt:Double=updatedAt,
-    val serviceDate:String="",val measuredPass:Boolean=false,val approaching:Boolean=true) {
+    val serviceDate:String="",val measuredPass:Boolean=false,val approaching:Boolean=true,
+    val basis:String="") {
     val trainId get()=train.id
     val lineId get()=line.id
     val direction get()=train.direction

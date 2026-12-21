@@ -8,3 +8,5 @@
 
 终端逻辑画布取自 16:9 设计稿。布局与字体适配在 Terminal.kt，设置组件在 Settings.kt，样式在 Style.kt。数据不经绘制代码反推。SIM 水印只在模拟模式绘制。
 
+
+StationFileProvider 在 IO 协程中读取用户通过系统文件选择器授权的修正文件，以独立的 StationBoard 校验并合并版本，成功后整体替换。TerminalModel 控制前台轮询、单次在途读取和指数退避。失联时终端隐藏读数。应用不保存同步文件路径，也不向服务器发送信息。

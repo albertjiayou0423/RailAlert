@@ -7,6 +7,34 @@ import java.util.zip.*
 import java.time.LocalDate
 
 class EngineTest {
+    @Test fun allScenariosRunToCompletion(){
+        for(scene in scenes.indices) {
+            val provider=DemoTrainDataProvider(scene)
+            val manager=MultiLineEventManager()
+            val selector=ActiveEventSelector()
+            val last=mutableMapOf<String,Float>()
+            var passed=false
+            for(step in 0..1500){
+                val now=step/10.0
+                val candidates=manager.candidates(provider.events(now),now)
+                val active=selector.select(candidates,now)
+                assertEquals(candidates.isEmpty(),active==null)
+                for(e in candidates){
+                    assertTrue(e.train.speedMetersPerSecond>=0)
+                    val state=WarningMachine.state(e,now,30)
+                    assertNotEquals(Phase.PASSED_CONFIRMED,state)
+                    if(state==Phase.PASSED_ESTIMATED) passed=true
+                    e.progress?.let { v->
+                        assertTrue(v in 0f..1f)
+                        assertTrue(v>=(last[e.eventId]?:0f))
+                        last[e.eventId]=v
+                    }
+                }
+            }
+            assertTrue("scene $scene",passed)
+            assertNull(selector.active)
+        }
+    }
     private val demo=DemoTrainDataProvider(3)
     private val all=demo.events(0.0)
     private val g=all.first()
@@ -105,7 +133,10 @@ G,3,24:05,24:05,5000,1,2026-01-02,0"""
         near(176400.0,secondsOfDay("49:00:00").toDouble())
     }
     @Test fun unknownAndCancelled(){
-        assertNull(LocalTimetableProvider.parse(csv.replace("3000","").toByteArray()).events(midnight).single().progress)
+        val unknown=LocalTimetableProvider.parse(csv.replace("3000","").toByteArray()).events(midnight).single()
+        assertNull(unknown.progress)
+        assertNull(unknown.remainingDistance)
+        assertEquals(midnight+300,unknown.estimatedArrivalTime!!,.001)
         assertTrue(LocalTimetableProvider.parse(csv.replace("02,0","02,1").toByteArray()).trips.isEmpty())
     }
     @Test(expected=IllegalArgumentException::class) fun invalidTime(){secondsOfDay("15:75:00")}
