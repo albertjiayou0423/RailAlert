@@ -46,6 +46,24 @@ class MainActivity:ComponentActivity(){
             }
         }
     }
+    private var pointRequest:CancellationSignal?=null
+    private val pointPermission=registerForActivityResult(RequestMultiplePermissions()){ locateOnce() }
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun locateOnce(){
+        if(!allowed(ACCESS_FINE_LOCATION)){vm.error("设定观测点需要精确位置");return}
+        val manager=getSystemService(android.location.LocationManager::class.java)
+        if(!manager.isProviderEnabled("gps")){vm.error("请开启系统定位");return}
+        pointRequest?.cancel()
+        val signal=CancellationSignal()
+        pointRequest=signal
+        androidx.core.location.LocationManagerCompat.getCurrentLocation(manager,"gps",signal,
+            androidx.core.content.ContextCompat.getMainExecutor(this)){ fix->
+            if(pointRequest===signal){
+                pointRequest=null
+                if(fix==null) vm.error("未获得定位，请在开阔处重试") else vm.observeHere(fix)
+            }
+        }
+    }
     private val location=registerForActivityResult(RequestMultiplePermissions()){
         if(allowed(ACCESS_FINE_LOCATION) && (Build.VERSION.SDK_INT<33 || allowed(POST_NOTIFICATIONS))) gps()
         else vm.error("持续定位需要精确位置和通知权限")
@@ -59,6 +77,8 @@ class MainActivity:ComponentActivity(){
     }
     private fun execute(c:Cue){
         when(c.key){
+            "point"->if(allowed(ACCESS_FINE_LOCATION)) locateOnce() else pointPermission.launch(
+                arrayOf(ACCESS_COARSE_LOCATION,ACCESS_FINE_LOCATION))
             "watch"->watch.launch(arrayOf("application/json","text/plain"))
             "import"->pick.launch(arrayOf("*/*"))
             "sensors"->devices.sensors()
@@ -110,10 +130,13 @@ class MainActivity:ComponentActivity(){
                     val start=down.position
                     val w=size.width.toFloat()
                     val h=size.height.toFloat()
-                    val portrait=h>w
-                    val train=start.x<w*(if(portrait) .4f else .299f) && start.y<h*(if(portrait) .13f else .18f)
-                    val unlock=start.y>h*.87f && start.x>w*.72f
-                    val clock=start.y>h*.86f && start.x/w in .32f.. .70f
+                    val panelWidth=minOf(w,h*16/9)
+                    val panelHeight=panelWidth*9/16
+                    val u=(start.x-(w-panelWidth)/2)/panelWidth
+                    val v=(start.y-(h-panelHeight)/2)/panelHeight
+                    val train=u in 0f.. .299f && v in 0f.. .18f
+                    val unlock=v>.87f && u>.72f
+                    val clock=v in .86f..1f && u in .32f.. .70f
                     val initial=vm.screen.value
                     val heldDown=awaitLongPressOrCancellation(down.id)
                     if(heldDown!=null) {
@@ -156,5 +179,5 @@ class MainActivity:ComponentActivity(){
     }
     override fun onResume(){super.onResume();vm.visible(true)}
     override fun onPause(){vm.visible(false);held.clear();devices.pause();super.onPause()}
-    override fun onDestroy(){devices.close();super.onDestroy()}
+    override fun onDestroy(){pointRequest?.cancel();pointRequest=null;devices.close();super.onDestroy()}
 }

@@ -74,6 +74,7 @@ def compile_feed(source, dest, geometry=None):
             times[s['trip_id']].append(s)
         arrivals = defaultdict(list)
         distances = {}
+        paths_by_station = defaultdict(dict)
         samples = defaultdict(list)
         for calls in times.values():
             calls.sort(key=lambda s: int(s['stop_sequence']))
@@ -130,6 +131,11 @@ def compile_feed(source, dest, geometry=None):
                     if not 0 <= dep < arr < 86400*4 or not 0 < distance*3.6/(arr-dep) <= 380:
                         continue
                     distances[trip['trip_id'], i] = distance
+                    # Uniform arc-length samples, shared between identical inbound legs.
+                    points = np.linspace(start[1],last[1],int(np.ceil(distance/250))+1)
+                    coords = np.column_stack([np.interp(points,chain,v) for v in (lat,lon)])
+                    packed = np.rint(np.degrees(coords)*100000).astype('>i4').tobytes()
+                    paths_by_station[sid].setdefault(packed,[]).append(trip['trip_id']+'@'+str(arr))
                     samples[prev['stop_id'], sid, trip['trip_short_name'][:1]].append((trip['trip_short_name'],arr-dep,distance))
         counts = defaultdict(int)
         for trip in all_trips:
@@ -159,6 +165,18 @@ def compile_feed(source, dest, geometry=None):
             (dest/name).write_text(json.dumps(obj, ensure_ascii=False, separators=(',', ':')), encoding='utf8')
         write('index.json', dict(feed=info, dates=dates, stations={s:stops[s]['stop_name'] for s in sorted(arrivals)}))
         import gzip
+        import struct
+        with (dest/'tracks.bin').open('wb') as tracks:
+            catalog = {}
+            for sid,paths in sorted(paths_by_station.items()):
+                raw = io.BytesIO()
+                for points,keys in paths.items():
+                    names = ','.join(keys).encode()
+                    raw.write(struct.pack('>ii',len(names),len(points)//8)+names+points)
+                data = gzip.compress(raw.getvalue(),compresslevel=4,mtime=0)
+                catalog[sid] = [tracks.tell(),len(data),float(stops[sid]['stop_lat']),float(stops[sid]['stop_lon'])]
+                tracks.write(data)
+            write('tracks.json',catalog)
         with gzip.GzipFile(str(dest/'segments.bin'), 'wb', mtime=0) as out:
             for sid, segments in sorted(arrivals.items()):
                 out.write((sid+'\t'+json.dumps(segments, ensure_ascii=False, separators=(',', ':'))+'\n').encode())

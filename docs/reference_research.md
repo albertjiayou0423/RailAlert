@@ -7,7 +7,7 @@
 - 日期索引返回 HTTP 200，generated_at 为 2026-12-20T05:34:54+00:00，default 为 2026-12-20。dates 元素包含 date、带版本查询参数的 file、selectable、reason 等。响应给出 ETag、Last-Modified、Cache-Control no-cache。
 - 当日修正返回 HTTP 200，v=1、mode=full、rev=29962800、base_rev=0、ts=1797768028.143、bj_time=2026-12-20T20:00:28+08:00。另含 date、stats、stations、runs。HTTP Date 比该业务时间晚约 15 秒。Cache-Control 为 no-cache，X-Delay-Cache 为 MISS。一次样本不能推断稳定延迟。
 - 脚本标明当天按 60000 ms 调度，携带 date 和 since 请求增量，合并前比较 base_rev，历史日期优先静态归档。此次未抓增量。客户端逻辑随网站更新可能改变。
-- 所查页面未找到允许第三方持续拉取或再分发数据的明确开放条款。CORS 及网页可见性不能代替授权。App 无 INTERNET 权限。未来须先核实授权、限频和缓存条件，再实现版本断档重取、时间校验、退避及失效提示。
+- 所查页面未找到允许第三方持续拉取或再分发数据的明确开放条款。CORS 及网页可见性不能代替授权。0.2 版无 INTERNET 权限。未来须先核实授权、限频和缓存条件，再实现版本断档重取、时间校验、退避及失效提示。
 
 
 ## 0.2 前端实现复核

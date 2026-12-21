@@ -69,6 +69,7 @@ class TerminalTest {
         change("source",0)
     }
     @Test fun selectBundledStation() {
+        change("source",3)
         rule.runOnIdle {vm.send(Action.Open(Page.DATA))}
         rule.waitUntil(10000){s.stations["VNP"]=="北京南"}
         rule.onNodeWithText("推算到站").performClick()

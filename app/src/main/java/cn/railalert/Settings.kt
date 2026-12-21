@@ -40,7 +40,9 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
             val wide=maxWidth>=maxHeight
             val page=s.page
             if(page==Page.HOME || page==Page.DETAIL) {
-                Terminal(s,modifier,pulse,feedback)
+                Box(modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                    Box(Modifier.aspectRatio(16f/9f)) { Terminal(s,Modifier,pulse,feedback) }
+                }
                 if(page==Page.DETAIL) Detail(s.read,wide)
             } else {
                 Column(Modifier.fillMaxSize()) {
@@ -65,11 +67,13 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                         }
                         if(wide || page!=Page.MENU) key(selected) {
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)) {
-                                if(selected==Page.DATA) StationPicker(s,send)
+                                if(selected==Page.DATA && s.value("source") in 2..3) StationPicker(s,send)
                                 if(selected==Page.DEVICE || selected==Page.HAPTIC || selected==Page.SYSTEM)
                                     Info(s.info)
                                 pages.getValue(selected).forEach { f->
                                     if(when(f.key){
+                                        "point"->s.value("source")==4
+                                        "online","public"->s.value("source")>=3
                                         "watch"->s.value("source")==2
                                         "unwatch"->s.watching
                                         "retry"->s.syncFailed
@@ -126,7 +130,7 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
 @Composable
 private fun NoticeBadge(notice:Notice) {
     val accent=if(notice.warning) Color(0xffffc363) else Color(0xff58df9f)
-    val shape=RoundedCornerShape(8.dp)
+    val shape=RoundedCornerShape(0.dp)
     Row(Modifier.semantics { liveRegion=LiveRegionMode.Polite }
         .background(accent.copy(alpha=.085f),shape).border(1.dp,accent.copy(alpha=.18f),shape)
         .padding(horizontal=11.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,
@@ -152,16 +156,17 @@ private fun NoticeBadge(notice:Notice) {
 @Composable
 private fun BoxScope.Detail(r:Readout,wide:Boolean) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.68f)))
-    val shape=RoundedCornerShape(10.dp)
+    val shape=RoundedCornerShape(0.dp)
     Column(Modifier.align(Alignment.Center).widthIn(max=530.dp).fillMaxWidth(if(wide) .88f else .94f)
         .background(surface,shape).border(P.line,hair,shape).padding(horizontal=18.dp,vertical=14.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text(r.train,color=Color(0xff58df9f),fontSize=23.sp,fontWeight=P.strong,
+            Text(r.train,color=P.green,fontSize=23.sp,fontWeight=P.strong,
                 maxLines=1,modifier=Modifier.widthIn(max=128.dp),overflow=TextOverflow.Ellipsis)
             Text(r.line,Modifier.weight(1f),color=P.white,maxLines=1,overflow=TextOverflow.Ellipsis)
             Text(r.direction,color=quiet,fontSize=14.sp)
         }
         HorizontalDivider(Modifier.padding(vertical=10.dp),color=hair)
+        if(r.section.isNotBlank()) Text(r.section,color=P.cyan,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
         val metrics=listOf("预计经过" to r.arrival,"沿线距离" to r.distance,"估算速度" to r.speed,
             "车型" to (if(r.model=="--")r.kind else r.model))
         metrics.chunked(2).forEach { pair->

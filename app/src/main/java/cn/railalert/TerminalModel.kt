@@ -73,18 +73,50 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             }
         }
     }
-    private fun loadBoard() {
+    private var locationNote="等待定位 · 请允许精确位置"
+    private var locating:Job?=null
+    fun observeHere(fix:android.location.Location){
+        if(setting("source")!=4) return
+        if(!fix.hasAccuracy() || fix.accuracy>50 || SystemClock.elapsedRealtimeNanos()-fix.elapsedRealtimeNanos !in 0L..30_000_000_000L){
+            error("定位过期或误差超过 50 米")
+            return
+        }
+        locating?.cancel()
+        notifyUser("正在匹配附近进站轨迹")
+        locating=viewModelScope.launch {
+            try {
+                val match=withContext(Dispatchers.IO){
+                    TrackIndex { app.assets.open("rail/$it") }.locate(fix.latitude,fix.longitude)
+                }
+                if(match==null){error("附近无可靠轨迹，未更新观测点");return@launch}
+                if(setting("source")!=4) return@launch
+                locating=null
+                reset()
+                loadBoard(match)
+                notifyUser("已固定观测点 · 仅本次运行有效")
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception){error("无法匹配轨迹")}
+        }
+    }
+    private fun loadBoard(point:TrackPoint?=null) {
+        locating?.cancel()
         stopWatching()
         boardJob?.cancel()
         correctionNote=""
         board=null
         boardFailure=""
+        autoQuery=0L
         val code=stationCode
         boardJob=viewModelScope.launch {
             try {
                 val (catalog,next)=withContext(Dispatchers.IO){
                     val catalog=catalogIndex?:StationIndex { app.assets.open("rail/$it") }
-                    catalog to catalog.load(code)
+                    val base=catalog.load(point?.code?:code)
+                    catalog to if(point==null) base else {
+                        val legs=(listOf(base)+point.codes.drop(1).map { catalog.load(it) })
+                            .flatMap { it.segments }.filter { it.id+"@"+it.arrive in point.fractions }
+                        StationBoard("定位观测",legs,base.edition,point)
+                    }
                 }
                 catalogIndex=catalog
                 board=next
@@ -110,6 +142,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private var sourceNote=""
     private var correctionNote=""
     private var foreground=false
+    private var requestPoint=true
     private var initialized=false
     private var loading:Job?=null
     private fun setting(k:String)=prefs[k]?:fields.getValue(k).initial
@@ -124,6 +157,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         viewModelScope.launch {
             val data=app.preferences.data.catch { record("无法读取设置",true);emit(emptyPreferences()) }.first()
             fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf { it in f.options.indices }?.let { prefs[k]=it } }
+            if(data[booleanPreferencesKey("pointModeReady")]!=true && setting("source")==3) prefs["source"]=4
             stationCode=data[stationKey]?:"VNP"
             loadBoard()
             reset()
@@ -132,6 +166,14 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             while(isActive) {
                 if(foreground) {
                     if(setting("source")==2) poll()
+                    if(setting("source")==4 && requestPoint){
+                        locationNote="等待定位 · 请允许精确位置"
+                        requestPoint=false
+                        commands.trySend(Cue("point"))
+                    }
+                    if((setting("source")==3 || setting("source")==4 && board?.point!=null) && enabled("online") && board!=null &&
+                        SystemClock.elapsedRealtime()>=autoQuery && SystemClock.elapsedRealtime()>=nextQuery &&
+                        query?.isActive!=true && correctionNote.isEmpty()) refreshPublic(true)
                     val current=table
                     val now=System.currentTimeMillis()/1000.0
                     if(setting("source")==1 && current!=null && now.toLong()!=lastSecond) {
@@ -163,6 +205,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         until=now+if(warning) 3800 else 2200
     }
     fun error(text:String){
+        if(setting("source")==4 && board?.point==null) locationNote=text
         record(text,true)
         notifyUser(text,true)
     }
@@ -170,7 +213,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val copy=prefs.toMap()
         val code=stationCode
         viewModelScope.launch {
-            try { app.preferences.edit { p->p.clear();p[stationKey]=code;copy.forEach { (k,v)->p[intPreferencesKey(k)]=v } } }
+            try { app.preferences.edit { p->p.clear();p[booleanPreferencesKey("pointModeReady")]=true;p[stationKey]=code;copy.forEach { (k,v)->p[intPreferencesKey(k)]=v } } }
             catch(e:java.io.IOException){ record("设置保存失败",true) }
         }
     }
@@ -188,7 +231,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 if(importing && input.take(128).toByteArray().decodeToString().removePrefix("\uFEFF").trimStart().startsWith("{")){
                     val current=requireNotNull(original){"车站数据尚未加载"}
                     val next=withContext(Dispatchers.Default){
-                        current.corrected(input.decodeToString().removePrefix("\uFEFF"),System.currentTimeMillis()/1000)
+                        (if(current.publicStamp!=null) current.withoutUpdates() else current).corrected(input.decodeToString().removePrefix("\uFEFF"),System.currentTimeMillis()/1000)
                     }
                     require(current===board){"车站已切换，请重新导入"}
                     board=next
@@ -222,7 +265,35 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             }
         }
     }
+    private var nextQuery=0L
+    private var query:Job?=null
+    private var autoQuery=0L
+    private fun refreshPublic(auto:Boolean=false){
+        val original=board?:return error("车站尚未加载")
+        if(setting("source")==4 && original.point==null) return error("请先定位观测点")
+        if(query?.isActive==true || SystemClock.elapsedRealtime()<nextQuery){
+            notifyUser("请间隔一分钟刷新",true)
+            return
+        }
+        nextQuery=SystemClock.elapsedRealtime()+60000
+        autoQuery=SystemClock.elapsedRealtime()+300000
+        if(!auto) notifyUser("正在读取正晚点")
+        query=viewModelScope.launch {
+            try {
+                val result=withContext(Dispatchers.IO){ PublicDelay.fetch(original) }
+                if(original!==board || setting("source")<3) return@launch
+                board=result
+                correctionNote=""
+                if(!auto) notifyUser("已匹配 ${result.updates.entries.size} 趟 · 其余沿用图定")
+            } catch(e:CancellationException){ throw e }
+            catch(e:Exception){
+                if(original===board && !auto) notifyUser("更新失败或快照过期，保留原数据",true)
+            }
+        }
+    }
     private fun reset(){
+        locating?.cancel()
+        query?.cancel()
         if(setting("source")!=2) stopWatching()
         clock.reset()
         clock.rate=listOf(.5,1.0,2.0,5.0,10.0)[setting("rate")]
@@ -274,11 +345,18 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                         else {table=null;schedule=emptyList();sourceNote="";notifyUser("已清除本地缓存")}
                     }
                     "defaults"->confirm=true
-                    "confirm"->{prefs.clear();stationCode="VNP";loadBoard();save();confirm=false;clock.paused=false;reset();page=Page.HOME}
+                    "confirm"->{prefs.clear();requestPoint=true;stationCode="VNP";loadBoard();save();confirm=false;clock.paused=false;reset();page=Page.HOME}
                     "play"->{
                         until=0L
                         commands.trySend(Cue(k,chime=Chime.entries[action.index]))
                     }
+                    "point"->{
+                        notifyUser("正在获取手机位置")
+                        commands.trySend(Cue("point"))
+                    }
+
+                    "public"->refreshPublic()
+                    "online"->{prefs[k]=action.index;save();if(action.index==0) query?.cancel() else autoQuery=0}
                     "unwatch"->{stopWatching();notifyUser("已停止文件同步")}
                     "retry"->{retryAt=0L;poll()}
                     "watch","buzz","import","mic","gps","sensors"->commands.trySend(Cue(k))
@@ -293,6 +371,10 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                             "rate"->clock.rate=listOf(.5,1.0,2.0,5.0,10.0)[action.index]
                             "scene","source"->{
                                 if(k=="scene") prefs["source"]=0
+                                if(k=="source"){
+                                    requestPoint=true
+                                    if(board?.point!=null || boardJob?.isActive==true) loadBoard()
+                                }
                                 clock.paused=false
                                 reset()
                             }
@@ -311,11 +393,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val origin=if(sim()) 18*3600+42*60+16 else 8*3600
         fun time(t:Double)=formatTime((t+origin)%86400,true)
         val watching=setting("source")==2
-        val national=watching || setting("source")==3
-        val source=when(setting("source")){0->"SIM";1->"时刻表推算";3->"图定推算";else->"文件同步"}
+        val national=watching || setting("source")>=3
+        val source=when(setting("source")){0->"SIM";1->"时刻表推算";3,4->"图定推算";else->"文件同步"}
         val issue=when {
             national && board==null->boardFailure.ifEmpty { "加载车站数据" }
             national && catalogIndex?.valid(java.time.LocalDate.now(china))!=true->"超出图定日期"
+            setting("source")==4 && board?.point==null->"等待定位观测点"
             watching && sync==null->"尚未选择修正文件"
             watching && failures>0->"修正同步中断"
             watching && sync?.revision==0L->"等待读取修正"
@@ -348,16 +431,16 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             range>0->"${formatTime(delta-range)}–${formatTime(delta+range)}"
             else->formatTime(delta)
         }
-        val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:(if(national) board?.station else null)?:phase.caption,
+        val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
             train?.model?:"--",train?.trainType?:"--",train?.direction?:"--",
             if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
             if(valid && train!=null && event.remainingDistance!=null) "${(train.speedMetersPerSecond*3.6).roundToInt()} KM/H" else "--",
-            if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
+            if(valid && national) event?.marker?.let(::kilometer)?:"--" else if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
             if(valid && eta!=null) (if(range>0) "${time(eta-range)}–${time(eta+range)}" else time(eta)) else "--",
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),
-            event?.right?:true,if(valid) event?.progress else null,locked,sim() && clock.paused,event?.basis.orEmpty())
+            event?.right?:true,if(valid) event?.progress?:event?.timeProgress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty())
         val interval=listOf(0,15,30,60)[setting("repeat")]
         var sounded=false
         for(e in events.sortedByDescending { it==event }) {
@@ -384,11 +467,15 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.3.0     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.4.0     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){
-                3->listOf("图定 ${board?.edition?:"--"}  ·  当前区间 ${events.size} 趟  ·  无联网正晚点",correctionNote,
+                3,4->listOf(if(setting("source")==3) "观测点 · 车站" else if(board?.point!=null) "已固定观测点 · 移动后请重新定位" else locationNote, "图定 ${board?.edition?:"--"}  ·  当前区间 ${events.size} 趟",board?.publicStamp?.let {
+                    val fresh=board?.updates?.entries?.values?.count { a->now-a.observed in -30.0..900.0 }
+                    val status=if(now-it>900) "已过期" else "有效 $fresh 趟"
+                    "余票网 · ${time(it.toDouble())} · $status · 未匹配沿用图定"
+                }?:correctionNote.ifEmpty { "暂无有效联网修正 · 使用图定" },
                     "中国铁路 GTFS · wensimehrp · CC BY 4.0 · 轨迹与时刻经处理")
                 1->listOf(sourceNote,"GTFS 沿线距离须用米，默认以终到站为观测点。")
                 2->listOf(syncState.ifEmpty { "选择与本站匹配的授权 JSON 修正文件，仅在前台读取。" },
