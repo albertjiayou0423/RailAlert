@@ -192,10 +192,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
             val route=RailwayLine(leg.from+"-"+destination,leg.ref?.name?:"--")
             val marker=if(leg.ref!=null && motion!=null && leg.distance!=null)
                 1000*(leg.ref.start+(leg.ref.end-leg.ref.start)*motion.distance/leg.distance) else null
-            val type=when(leg.number.firstOrNull()){
-                'G'->"高速动车组";'D'->"动车组";'C'->"城际列车";'S'->"市郊列车"
-                'Z','T','K'->"普速客车";else->"旅客列车"
-            }
+            val type=passengerTrainType(leg.number)
             val id=leg.id+"@"+run.day+"-"+leg.arrive
             val known=leg.ref?.direction?.takeUnless { it=="--" }
             val direction=known?:leg.number.lastOrNull()?.digitToIntOrNull()?.let {

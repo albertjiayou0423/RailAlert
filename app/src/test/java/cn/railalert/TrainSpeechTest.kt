@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TrainSpeechTest {
+    @Test fun newPassengerPrefixes(){
+        assertEquals("普速旅客列车",passengerTrainType("V1559"))
+        assertEquals("普通旅客快车",passengerTrainType("V6101"))
+        assertEquals("普通旅客慢车",passengerTrainType("V7101"))
+        assertEquals("快速旅客列车",passengerTrainType("N123"))
+        assertEquals("维一五五九",spokenTrainNumber("V1559"))
+        assertEquals("恩一二三",spokenTrainNumber("N123"))
+    }
     @Test fun customSpeech(){
         assertEquals("高一二零三上行，剩余五秒",
             expandTemplate("{车次}{方向}，剩余{倒计时}秒","G1203","上行",5.0))
