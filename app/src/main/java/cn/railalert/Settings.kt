@@ -74,7 +74,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                 if(selected==Page.DATA && s.value("source") in 2..3) StationPicker(s,send)
                                 if(selected==Page.DEVICE || selected==Page.HAPTIC || selected==Page.SYSTEM)
                                     Info(s.info)
-                                pages.getValue(selected).forEach { f->
+                                pages.getValue(selected).filterNot { it.key.startsWith("voiceRule") }.forEach { f->
                                     if(when(f.key){
                                         "point"->s.value("source")==4
                                         "feedMode","showModel"->s.value("source")>=3
@@ -88,6 +88,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                     })
                                         Control(f,s,send)
                                 }
+                                if(selected==Page.ALERT) TemplateEditor(s,send)
                                 if(selected==Page.DATA || selected==Page.DEBUG) Info(s.info)
                                 if(selected==Page.ALERT || selected==Page.SYSTEM || selected==Page.DATA)
                                     Info(listOf("仅供辅助观测，不能据此进入或穿越铁路。"))
@@ -372,5 +373,35 @@ private fun StationPicker(s:Screen,send:Send) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TemplateEditor(s:Screen,send:Send) {
+    var editing by remember { mutableStateOf<String?>(null) }
+    Text("语音内容",Modifier.padding(top=16.dp,bottom=6.dp),color=P.cyan,fontSize=P.label)
+    templateKeys.forEach { key->
+        Row(Modifier.fillMaxWidth().clickable { editing=key }.padding(vertical=12.dp)){
+            Checkbox(checked=s.value("voiceRule"+key)==1,onCheckedChange={
+                send(Action.Change("voiceRule"+key,if(it) 1 else 0))
+            })
+            Text(templateLabel(key),Modifier.weight(1f),color=P.white,fontSize=15.sp)
+            Text(if(s.templates[key].isNullOrBlank()) "默认" else "已自定义",color=P.cyan,fontSize=14.sp)
+        }
+        HorizontalDivider(color=hair)
+    }
+    editing?.let { key->
+        var text by remember(key) { mutableStateOf(s.templates[key]?:defaultTemplate(key)) }
+        AlertDialog(onDismissRequest={editing=null},shape=RectangleShape,containerColor=surface,
+            title={Text(templateLabel(key),color=P.white)},
+            text={
+                Column {
+                    Text("可用 {车次}、{方向}、{倒计时}",color=quiet,fontSize=13.sp)
+                    OutlinedTextField(value=text,onValueChange={text=it.take(160)},modifier=Modifier.fillMaxWidth(),
+                        textStyle=TextStyle(color=P.white,fontSize=16.sp),maxLines=4)
+                }
+            },
+            confirmButton={TextButton(onClick={send(Action.Template(key,text));editing=null}){Text("保存",color=P.cyan)}},
+            dismissButton={TextButton(onClick={send(Action.Template(key,""));editing=null}){Text("恢复默认",color=quiet)}})
     }
 }

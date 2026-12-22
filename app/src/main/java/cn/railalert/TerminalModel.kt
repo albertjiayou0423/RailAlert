@@ -143,6 +143,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private var sourceNote=""
     private var correctionNote=""
     private var foreground=false
+    private val templates=mutableMapOf<String,String>()
     private var requestPoint=true
     private var initialized=false
     private var loading:Job?=null
@@ -157,6 +158,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             val data=app.preferences.data.catch { record("无法读取设置",true);emit(emptyPreferences()) }.first()
+            templateKeys.forEach { k->data[stringPreferencesKey("voice_"+k)]?.let { templates[k]=it } }
             fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf { it in f.options.indices }?.let { prefs[k]=it } }
             if(data[booleanPreferencesKey("pointModeReady")]!=true && setting("source")==3) prefs["source"]=4
             stationCode=data[stationKey]?:"VNP"
@@ -213,8 +215,9 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private fun save() {
         val copy=prefs.toMap()
         val code=stationCode
+        val words=templates.toMap()
         viewModelScope.launch {
-            try { app.preferences.edit { p->p.clear();p[booleanPreferencesKey("pointModeReady")]=true;p[stationKey]=code;copy.forEach { (k,v)->p[intPreferencesKey(k)]=v } } }
+            try { app.preferences.edit { p->p.clear();p[booleanPreferencesKey("pointModeReady")]=true;p[stationKey]=code;words.forEach { (k,v)->p[stringPreferencesKey("voice_"+k)]=v };copy.forEach { (k,v)->p[intPreferencesKey(k)]=v } } }
             catch(e:java.io.IOException){ record("设置保存失败",true) }
         }
     }
@@ -321,6 +324,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         if(!initialized) return
         val oldPage=page
         when(action){
+            is Action.Template->{
+                if(action.key in templateKeys){
+                    templates[action.key]=action.text.take(160)
+                    save()
+                }
+            }
             is Action.Station->if(catalogIndex?.stations?.containsKey(action.code)==true){
                 stationCode=action.code
                 if(setting("source")!=2) prefs["source"]=3
@@ -357,7 +366,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                         else {table=null;schedule=emptyList();sourceNote="";notifyUser("已清除本地缓存")}
                     }
                     "defaults"->confirm=true
-                    "confirm"->{prefs.clear();requestPoint=true;stationCode="VNP";loadBoard();save();confirm=false;clock.paused=false;reset();page=Page.HOME}
+                    "confirm"->{prefs.clear();templates.clear();requestPoint=true;stationCode="VNP";loadBoard();save();confirm=false;clock.paused=false;reset();page=Page.HOME}
                     "play"->{
                         until=0L
                         commands.trySend(Cue(k,chime=Chime.entries[action.index]))
@@ -422,7 +431,19 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             modelCache[key]=SystemClock.elapsedRealtime() to record
         }
     }
-    private val audioStages=mutableMapOf<String,Chime>()
+    private fun soundFor(key:String):Chime? {
+        val field=when(key){"60","30","15","5"->"sound"+key
+            "Pass","Fault"->"sound"+key
+            else->return Chime.APPROACH}
+        val index=setting(field)-1
+        return Chime.entries.getOrNull(index)
+    }
+    private fun spoken(key:String,e:TrainEvent,now:Double):String {
+        val text=templates[key]?.takeIf { it.isNotBlank() }?:defaultTemplate(key)
+        return (if(sim()) "模拟，" else "推算，")+
+            expandTemplate(text,e.train.trainNumber,e.direction,(e.estimatedArrivalTime?:now)-now)
+    }
+    private val audioStages=mutableMapOf<String,MutableSet<Chime>>()
     private fun tick(){
         val wall=SystemClock.elapsedRealtime()
         val now=if(sim()) clock.sample() else System.currentTimeMillis()/1000.0
@@ -517,38 +538,56 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         var sounded=false
         audioStages.keys.retainAll(events.map { it.eventId }.toSet())
         for(e in events.sortedByDescending { it==event }) {
+            if(setting("alertScope")==1 && e!=event) continue
             val p=WarningMachine.state(e,now,lead)
             val stage=if(p==Phase.EXPECTED || p==Phase.APPROACHING)
                 e.estimatedArrivalTime?.let { Chime.countdown(it-now) } else null
-            val stageChanged=stage!=null && audioStages.put(e.eventId,stage)!=stage
+            val stageEnabled=when(stage){
+                Chime.EARLY->enabled("stage60")
+                Chime.SOON->enabled("stage30")
+                Chime.NEAR->enabled("stage15")
+                Chime.IMMINENT->enabled("stage5")
+                else->false
+            }
+            val stageChanged=stage!=null && audioStages.getOrPut(e.eventId){mutableSetOf()}.add(stage) && stageEnabled
+            val stageKey=when(stage){
+                Chime.EARLY->"60";Chime.SOON->"30";Chime.NEAR->"15";Chime.IMMINENT->"5"
+                else->""
+            }
             val accepted=ledger.accept(e.eventId,p,now,interval)
-            if(stageChanged && (!accepted || p==Phase.EXPECTED) && foreground && enabled("tone") && !sounded){
-                commands.trySend(Cue("alert",tone=true,chime=requireNotNull(stage)))
-                sounded=true
+            if(stageChanged && (!accepted || p==Phase.EXPECTED) && foreground && !sounded){
+                val sound=soundFor(stageKey)
+                val voice=enabled("voice") && enabled("voiceRule"+stageKey) && setting("frequency")==2
+                if(sound!=null && enabled("tone") || voice){
+                    commands.trySend(Cue("alert",spoken(stageKey,e,now),sound!=null && enabled("tone"),voice,
+                        false,sound?:Chime.APPROACH))
+                    sounded=true
+                }
             }
             val changed=previous.put(e.eventId,p)!=p
             if(changed) record("${r.time}  ${e.train.trainNumber} · ${p.caption}")
             if(!accepted) continue
             val pass=p==Phase.PASSED_ESTIMATED || p==Phase.PASSED_CONFIRMED
-            if(p==Phase.IDLE || pass && !enabled("passed")) continue
+            if(p==Phase.IDLE || pass && !enabled("passed") ||
+                p in listOf(Phase.DATA_STALE,Phase.UNAVAILABLE) && !enabled("faultAlert")) continue
             if(changed && p!=Phase.EXPECTED && enabled("visual") && wall-pulse>1400) pulse=wall
             if(p==Phase.EXPECTED) continue
             record("${r.time}  提醒 · ${e.train.trainNumber} ${p.caption}")
             if(!foreground || sounded) continue
             val speak=enabled("voice") && (setting("frequency")==2 || changed && (setting("frequency")==1 || p==Phase.APPROACHING))
-            val identifier=(if(sim()) "模拟" else "时刻表推算，")+spokenTrainNumber(e.train.trainNumber)+
-                if(e.direction in listOf("上行","下行")) e.direction else ""
-            val phrase=identifier+when(p){
-                Phase.APPROACHING->"列车接近"
-                Phase.DATA_STALE->"数据已过期，无法继续估算"
-                Phase.UNAVAILABLE->"无法估算到达时间"
-                else->"列车"+p.caption
+            val key=when {
+                stageChanged -> stageKey
+                pass -> "Pass"
+                p==Phase.DATA_STALE || p==Phase.UNAVAILABLE -> "Fault"
+                else -> "Approach"
             }
-            commands.trySend(Cue("alert",phrase,enabled("tone"),speak,changed && enabled("vibrate"),if(stageChanged && stage!=null) stage else Chime.forState(p)))
+            val sound=soundFor(key)
+            commands.trySend(Cue("alert",spoken(key,e,now),enabled("tone") && sound!=null,speak && enabled("voiceRule"+key),
+                changed && enabled("vibrate"),sound?:Chime.APPROACH))
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.4.9     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.5.0     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){
@@ -569,6 +608,6 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         }
         state.value=Screen(r,page,prefs+("follow" to if(selector.manual) 1 else 0),info,confirm,pulse,
             if(wall<until) message else null,if(page==Page.DATA) catalogIndex?.stations.orEmpty() else emptyMap(),stationCode,
-            sync!=null,failures>0)
+            sync!=null,failures>0,templates.toMap())
     }
 }

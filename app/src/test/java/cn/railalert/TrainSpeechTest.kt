@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TrainSpeechTest {
+    @Test fun customSpeech(){
+        assertEquals("高一二零三上行，剩余五秒",
+            expandTemplate("{车次}{方向}，剩余{倒计时}秒","G1203","上行",5.0))
+        assertEquals("动二二八",expandTemplate("{车次}{方向}","D228","--",0.0))
+    }
     @Test fun countdownStages(){
         assertEquals(Chime.EARLY,Chime.countdown(60.0))
         assertEquals(Chime.SOON,Chime.countdown(30.0))

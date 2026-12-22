@@ -38,6 +38,7 @@ private fun pick(key:String,title:String,choices:String,i:Int=0)=Field(key,title
 private fun cmd(key:String,title:String)=Field(key,title)
 val transport = listOf(cmd("start","开始回放"),cmd("pause","暂停 / 恢复"),cmd("reset","重置"),
     pick("rate","模拟倍速","0.5×|1×|2×|5×|10×",1),flag("loop","循环播放"))
+val soundChoices="关闭|接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音"
 val pages = mapOf(
     Page.DISPLAY to listOf(pick("orientation","屏幕方向","横屏|竖屏|自动"),pick("font","终端字号","小|标准|大",1),
         pick("theme","显示模式","标准|日间|夜间"),flag("awake","保持亮屏",false),
@@ -54,7 +55,15 @@ val pages = mapOf(
         pick("buzzStrength","振动强度","低|中|高",1),cmd("buzz","测试振动")),
     Page.ALERT to listOf(pick("lead","提前提醒","10 秒|20 秒|30 秒|60 秒|120 秒",2),flag("visual","视觉提示"),
         pick("effect","提示模式","边框|低亮脉冲|文字"),flag("switch","切换反馈"),flag("passed","预计经过提示"),
-        pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒")),
+        pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒"),
+        pick("alertScope","提醒范围","全部候选|当前车次"),
+        flag("stage60","60 秒提示"),flag("stage30","30 秒提示"),
+        flag("stage15","15 秒提示"),flag("stage5","5 秒提示"),
+        flag("faultAlert","数据异常提醒"),
+        pick("sound60","60 秒提示音",soundChoices,2),pick("sound30","30 秒提示音",soundChoices,3),
+        pick("sound15","15 秒提示音",soundChoices,4),pick("sound5","5 秒提示音",soundChoices,5),
+        pick("soundPass","经过提示音",soundChoices,6),pick("soundFault","异常提示音",soundChoices,7))+
+        listOf("60","30","15","5","Pass","Fault","Approach").map { flag("voiceRule"+it,"语音") },
     Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权文件同步|车站推算|定位观测",4),
         pick("feedMode","推算数据模式","混合模式|余票网直连|仅图定"),
         flag("online","自动更新正晚点"),pick("refreshRate","刷新间隔","5 分钟|10 分钟|15 分钟"),
@@ -74,13 +83,33 @@ data class Screen(val read:Readout=Readout(), val page:Page=Page.HOME,
     val prefs:Map<String,Int> = emptyMap(), val info:List<String> = emptyList(),
     val dialog:Boolean=false, val pulse:Long=0, val notice:Notice?=null,
     val stations:Map<String,String> = emptyMap(),val station:String="",
-    val watching:Boolean=false,val syncFailed:Boolean=false) {
+    val watching:Boolean=false,val syncFailed:Boolean=false,val templates:Map<String,String> = emptyMap()) {
     fun value(key:String)=prefs[key]?:fields.getValue(key).initial
 }
 sealed interface Action {
     data class Station(val code:String):Action
     data class Open(val page:Page):Action
     data class Change(val key:String,val index:Int=0):Action
+    data class Template(val key:String,val text:String):Action
     data class Step(val by:Int):Action
     data object Back:Action
 }
+
+val templateKeys=listOf("60","30","15","5","Pass","Fault","Approach")
+fun templateLabel(key:String)=when(key){
+    "Pass"->"预计经过"
+    "Fault"->"数据异常"
+    "Approach"->"列车接近"
+    else->"$key 秒"
+}
+fun defaultTemplate(key:String)=when(key){
+    "Pass"->"{车次}{方向}，列车预计已经过"
+    "Fault"->"{车次}，数据已过期，无法继续估算"
+    "Approach"->"{车次}{方向}，列车接近"
+    else->"{车次}{方向}，预计还有 {倒计时} 秒"
+}
+fun expandTemplate(text:String,number:String,direction:String,seconds:Double):String =
+    text.replace("{车次}",spokenTrainNumber(number))
+        .replace("{方向}",direction.takeIf { it in listOf("上行","下行") }?:"")
+        .replace("{倒计时}",kotlin.math.ceil(seconds.coerceAtLeast(0.0)).toInt().toString()
+            .map { if(it in '0'..'9') "零一二三四五六七八九"[it-'0'].toString() else it.toString() }.joinToString(""))
