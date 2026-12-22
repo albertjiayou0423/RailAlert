@@ -16,7 +16,7 @@ import cn.railalert.Panel as P
 import kotlin.math.min
 
 @Composable
-fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Float=0f) {
+fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Float=0f, unlockProgress:Float=0f) {
     val r=s.read
     val p=remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val assets=androidx.compose.ui.platform.LocalContext.current.assets
@@ -107,7 +107,15 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
         val dirWidth=102f
         val dirHeight=49f
         box(w-18-dirWidth,dirTop,w-18,dirTop+dirHeight,P.red,32f)
-        run(r.direction,w-13-dirWidth,dirTop,w-23,dirTop+dirHeight,31f,P.ink,2,false)
+        if(r.locked && unlockProgress>0f){
+            val canvas=drawContext.canvas.nativeCanvas
+            val save=canvas.save()
+            canvas.clipRect((w-18-dirWidth)*x,dirTop*y,(w-18-dirWidth+dirWidth*unlockProgress)*x,(dirTop+dirHeight)*y)
+            box(w-18-dirWidth,dirTop,w-18,dirTop+dirHeight,Color(0xffffa043),32f)
+            canvas.restoreToCount(save)
+        }
+        run(if(r.locked) "长按解锁" else r.direction,w-13-dirWidth,dirTop,w-23,dirTop+dirHeight,
+            if(r.locked) 19f else 31f,P.ink,2,false)
         val ft=310f
         box(w*.338f,ft,w*.686f,h,P.blue,10f)
         box(0f,h-15,w,h,P.blue)

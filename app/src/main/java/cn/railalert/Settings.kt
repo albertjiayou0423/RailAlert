@@ -33,14 +33,14 @@ private val active=Color(0xff102630)
 private val surface=Color(0xff141718)
 
 @Composable
-fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float=0f,send:Send) {
+fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float=0f,unlockProgress:Float=0f,send:Send) {
     MaterialTheme(colorScheme=darkColorScheme(primary=P.cyan,background=P.black,surface=surface)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(P.black).displayCutoutPadding()) {
             val wide=maxWidth>=maxHeight
             val page=s.page
             if(page==Page.HOME || page==Page.DETAIL) {
                 Box(modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
-                    Box(Modifier.aspectRatio(16f/9f)) { Terminal(s,Modifier,pulse,feedback) }
+                    Box(Modifier.aspectRatio(16f/9f)) { Terminal(s,Modifier,pulse,feedback,unlockProgress) }
                 }
                 if(page==Page.DETAIL) Detail(s.read,wide)
             } else {

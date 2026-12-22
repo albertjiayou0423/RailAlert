@@ -124,6 +124,8 @@ class MainActivity:ComponentActivity(){
                     flash.animateTo(0f,tween(Panel.switchMs))
                 }
             }
+            var unlockProgress by remember { mutableFloatStateOf(0f) }
+            val gestureScope=rememberCoroutineScope()
             val input=Modifier.pointerInput(Unit){
                 awaitEachGesture {
                     val down=awaitFirstDown()
@@ -137,6 +139,24 @@ class MainActivity:ComponentActivity(){
                     val train=u in 0f.. .299f && v in 0f.. .18f
                     val clock=v in .86f..1f && u in .32f.. .70f
                     val initial=vm.screen.value
+                    if(initial.read.locked){
+                        val capsule=u in .79f.. .99f && v in .74f.. .93f
+                        if(capsule){
+                            val job=gestureScope.launch {
+                                val startTime=SystemClock.elapsedRealtime()
+                                while(isActive){
+                                    unlockProgress=((SystemClock.elapsedRealtime()-startTime)/1000f).coerceIn(0f,1f)
+                                    if(unlockProgress>=1f){
+                                        vm.send(Action.Change("unlock"))
+                                        break
+                                    }
+                                    delay(16)
+                                }
+                            }
+                            try {waitForUpOrCancellation()} finally {job.cancel();unlockProgress=0f}
+                        } else waitForUpOrCancellation()
+                        return@awaitEachGesture
+                    }
                     val heldDown=awaitLongPressOrCancellation(down.id)
                     if(heldDown!=null) {
                         when {
@@ -160,7 +180,7 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
-            RailScreen(s,input,if(s.value("visual")==1)pulse.value else 0f,flash.value,vm::send)
+            RailScreen(s,input,if(s.value("visual")==1)pulse.value else 0f,flash.value,unlockProgress,vm::send)
         }
     }
     override fun onKeyDown(code:Int,event:KeyEvent):Boolean {

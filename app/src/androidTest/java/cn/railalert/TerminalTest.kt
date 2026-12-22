@@ -37,7 +37,12 @@ class TerminalTest {
         assertEquals(old,s.read.id)
         volume()
         assertNotEquals(old,s.read.id)
-        rule.onRoot().performTouchInput { longClick(center) }
+        rule.onRoot().performTouchInput {
+            val panelWidth=minOf(width.toFloat(),height*16f/9f)
+            val panelHeight=panelWidth*9/16
+            longClick(androidx.compose.ui.geometry.Offset((width-panelWidth)/2+panelWidth*.89f,
+                (height-panelHeight)/2+panelHeight*.83f),durationMillis=1400)
+        }
         rule.waitUntil(3000){!s.read.locked}
     }
     @Test fun quickAndRelease(){
