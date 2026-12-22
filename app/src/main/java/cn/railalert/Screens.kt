@@ -45,7 +45,7 @@ val pages = mapOf(
     Page.INPUT to listOf(flag("keys","音量键切车"),flag("swipe","左右滑动"),flag("detail","长按车次详情"),
         flag("quick","长按快捷控制"),pick("follow","跟踪方式","AUTO|MANUAL"),
         pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒")),
-    Page.AUDIO to listOf(flag("tone","提示音"),pick("timbre","音色","柔和|清亮|低鸣|铃音|短鸣|双音"),flag("voice","中文语音",false),
+    Page.AUDIO to listOf(flag("tone","提示音"),flag("voice","中文语音",false),
         Field("level","应用内音量",(0..10).map { "${it*10}%" },5),
         pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","试听")),
     Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","单次|双次|三次|渐强|长短|长振"),

@@ -61,17 +61,13 @@ class StationTest {
         val clear="""{"station":"测试站","mode":"patch","revision":3,"base":2,"changes":{"20261220/G1":null}}"""
         assertEquals(current(original),current(next.corrected(clear,now)))
     }
-    @Test fun signalEnvelopes() {
-        val distinct=mutableSetOf<Int>()
-        for(c in Chime.entries) for(bright in listOf(false,true)){
-            val samples=c.render(bright)
-            assertEquals(0,samples.first().toInt())
-            assertEquals(0,samples.last().toInt())
-            assertTrue(samples.maxOf { abs(it.toInt()) } in 8500..25000)
-            assertTrue(samples.size in 8000..12000)
-            distinct+=samples.contentHashCode()
+    @Test fun signalAssets(){
+        val hashes=Chime.entries.map {
+            val bytes=File("src/main/assets/chimes",it.asset+".pcm").readBytes()
+            assertTrue(bytes.size in 1000..96000 && bytes.size%2==0)
+            bytes.contentHashCode()
         }
-        assertEquals(6,distinct.size)
+        assertEquals(Chime.entries.size,hashes.distinct().size)
         assertEquals(Chime.UNKNOWN,Chime.forState(Phase.DATA_STALE))
         assertEquals(Chime.PASS,Chime.forState(Phase.PASSED_ESTIMATED))
     }

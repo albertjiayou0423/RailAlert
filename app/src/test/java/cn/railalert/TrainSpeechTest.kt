@@ -4,11 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TrainSpeechTest {
-    @Test fun soundPalettes(){
-        for(chime in Chime.entries) {
-            val hashes=(0..5).map { chime.render(it).contentHashCode() }
-            assertEquals(6,hashes.distinct().size)
-        }
+    @Test fun countdownStages(){
+        assertEquals(Chime.EARLY,Chime.countdown(60.0))
+        assertEquals(Chime.SOON,Chime.countdown(30.0))
+        assertEquals(Chime.NEAR,Chime.countdown(15.0))
+        assertEquals(Chime.IMMINENT,Chime.countdown(5.0))
+        assertEquals(null,Chime.countdown(61.0))
     }
     @Test fun modelValidation(){
         assertEquals("CR400AF",validModel(" CR400AF "))

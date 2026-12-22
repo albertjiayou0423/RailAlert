@@ -67,7 +67,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
     private var tts:TextToSpeech?=null
     private var ready=false
     private var pendingSpeech:(()->Unit)?=null
-    private val sounds=mutableMapOf<Pair<Chime,Int>,ShortArray>()
+    private val sounds=mutableMapOf<Chime,ShortArray>()
     private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attr).setOnAudioFocusChangeListener { if(it<0) stopSound() }.build()
     private val release=Runnable { stopSound() }
@@ -117,8 +117,14 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
         }
         var duration=0L
         if(tone) {
-            val timbre=s.value("timbre")
-            val pcm=sounds.getOrPut(c.chime to timbre){ c.chime.render(timbre) }
+            val pcm=sounds.getOrPut(c.chime){
+                ctx.assets.open("chimes/${c.chime.asset}.pcm").use { stream->
+                    val bytes=stream.readBytes()
+                    require(bytes.size%2==0)
+                    val buf=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    ShortArray(bytes.size/2) {buf.short}
+                }
+            }
             duration=pcm.size*1000L/Chime.RATE
             player=AudioTrack.Builder().setAudioAttributes(attr).setAudioFormat(AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Chime.RATE)
@@ -130,6 +136,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
                 Chime.APPROACH->"模拟上行列车接近"
                 Chime.PASS->"模拟列车预计已经过"
                 Chime.UNKNOWN->"模拟数据已过期，无法继续估算"
+                else->"模拟提示"
             } }
             pendingSpeech={
                 if(!ready) error("缺少离线中文语音包")

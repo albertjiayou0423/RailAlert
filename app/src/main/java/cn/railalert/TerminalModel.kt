@@ -314,6 +314,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         manualSince=SystemClock.elapsedRealtime()
         ledger=AlertLedger()
         previous.clear()
+        audioStages.clear()
         events=emptyList()
     }
     fun send(action:Action) {
@@ -404,6 +405,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         if(action is Action.Change && action.key=="lock") notifyUser("长按右下角上下行按钮解锁")
         tick()
     }
+    private val audioStages=mutableMapOf<String,Chime>()
     private fun tick(){
         val wall=SystemClock.elapsedRealtime()
         val now=if(sim()) clock.sample() else System.currentTimeMillis()/1000.0
@@ -490,11 +492,20 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             timeBar=if(valid && eta!=null) (1.0-delta/60.0).coerceIn(0.0,1.0).toFloat() else null)
         val interval=listOf(0,15,30,60)[setting("repeat")]
         var sounded=false
+        audioStages.keys.retainAll(events.map { it.eventId }.toSet())
         for(e in events.sortedByDescending { it==event }) {
             val p=WarningMachine.state(e,now,lead)
+            val stage=if(p==Phase.EXPECTED || p==Phase.APPROACHING)
+                e.estimatedArrivalTime?.let { Chime.countdown(it-now) } else null
+            val stageChanged=stage!=null && audioStages.put(e.eventId,stage)!=stage
+            val accepted=ledger.accept(e.eventId,p,now,interval)
+            if(stageChanged && (!accepted || p==Phase.EXPECTED) && foreground && enabled("tone") && !sounded){
+                commands.trySend(Cue("alert",tone=true,chime=requireNotNull(stage)))
+                sounded=true
+            }
             val changed=previous.put(e.eventId,p)!=p
             if(changed) record("${r.time}  ${e.train.trainNumber} · ${p.caption}")
-            if(!ledger.accept(e.eventId,p,now,interval)) continue
+            if(!accepted) continue
             val pass=p==Phase.PASSED_ESTIMATED || p==Phase.PASSED_CONFIRMED
             if(p==Phase.IDLE || pass && !enabled("passed")) continue
             if(changed && p!=Phase.EXPECTED && enabled("visual") && wall-pulse>1400) pulse=wall
@@ -510,11 +521,11 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 Phase.UNAVAILABLE->"无法估算到达时间"
                 else->"列车"+p.caption
             }
-            commands.trySend(Cue("alert",phrase,enabled("tone"),speak,changed && enabled("vibrate"),Chime.forState(p)))
+            commands.trySend(Cue("alert",phrase,enabled("tone"),speak,changed && enabled("vibrate"),if(stageChanged && stage!=null) stage else Chime.forState(p)))
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.4.6     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.4.7     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){

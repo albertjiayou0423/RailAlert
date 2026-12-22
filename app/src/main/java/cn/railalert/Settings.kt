@@ -274,11 +274,15 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
             else->P.white
         },fontSize=P.label)
         when {
-            f.key=="play"->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                Chime.entries.forEach { sound->
+            f.key=="play"->Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Chime.entries.chunked(4).forEach { group->
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                group.forEach { sound->
                     Text(sound.label,Modifier.clickable { choose(sound.ordinal) }.padding(vertical=6.dp)
                         .background(active,RectangleShape).padding(horizontal=12.dp,vertical=8.dp),
                         color=P.cyan,fontSize=15.sp)
+                }
+                }
                 }
             }
             f.key=="level"->{
