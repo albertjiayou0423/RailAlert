@@ -93,8 +93,11 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
         }
         if(c.key=="buzz" && !vibrator.hasVibrator()) error("此设备不支持振动")
         if((c.vibrate || c.key=="buzz") && vibrator.hasVibrator()) {
-            val pattern=listOf(longArrayOf(0,85),longArrayOf(0,75,150,75),longArrayOf(0,320))[s.value("pattern")]
-            vibrator.vibrate(VibrationEffect.createWaveform(pattern,-1),attr)
+            val wave=HapticWave.build(s.value("pattern"),s.value("buzzDuration"),
+                s.value("buzzGap"),s.value("buzzStrength"))
+            if(vibrator.hasAmplitudeControl()){
+                vibrator.vibrate(VibrationEffect.createWaveform(wave.times,wave.amplitudes,-1),attr)
+            } else vibrator.vibrate(VibrationEffect.createWaveform(wave.times,-1),attr)
         }
         val volume=s.value("level")/10f
         val voice=c.speak || c.key=="play" && s.value("voice")==1

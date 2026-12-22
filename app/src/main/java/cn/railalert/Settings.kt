@@ -138,7 +138,7 @@ private fun NoticeBadge(notice:Notice) {
     val accent=if(notice.warning) Color(0xffffc363) else Color(0xff58df9f)
     val shape=RectangleShape
     Row(Modifier.semantics { liveRegion=LiveRegionMode.Polite }
-        .background(accent.copy(alpha=.085f),shape).border(1.dp,accent.copy(alpha=.18f),shape)
+        .background(Color(0xff161b20),shape).border(1.dp,accent.copy(alpha=.65f),shape)
         .padding(horizontal=11.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         Canvas(Modifier.size(16.dp)){
