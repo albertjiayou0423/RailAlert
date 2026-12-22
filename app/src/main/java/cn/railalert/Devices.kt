@@ -85,7 +85,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
         am.abandonAudioFocusRequest(focus)
     }
     fun alert(c:Cue,s:Screen) {
-        val testing=c.key=="play" || c.key=="buzz"
+        val testing=c.key=="play" || c.key=="playAlert" || c.key=="buzz"
         if(nm.currentInterruptionFilter!=NotificationManager.INTERRUPTION_FILTER_ALL ||
             am.ringerMode==AudioManager.RINGER_MODE_SILENT) {
             if(testing) error("系统静音或勿扰开启")
@@ -101,9 +101,9 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
         }
         val volume=s.value("level")/10f
         val voice=c.speak || c.key=="play" && s.value("voice")==1
-        val tone=c.tone || c.key=="play" && s.value("tone")==1
+        val tone=c.tone || c.key=="playAlert" || c.key=="play" && s.value("tone")==1
         if(volume==0f || (!tone && !voice) || am.ringerMode!=AudioManager.RINGER_MODE_NORMAL) {
-            if(c.key=="play") error(when {
+            if(c.key=="play" || c.key=="playAlert") error(when {
                 volume==0f->"应用内音量为零"
                 !tone && !voice->"请先开启提示音或语音"
                 else->"系统处于振动模式"

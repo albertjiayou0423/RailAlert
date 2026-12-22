@@ -142,10 +142,29 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
         }
 
         drawRect(P.rule,style=Stroke(1f))
-        if(pulse>0) when(if(s.value("reduce")==1) 2 else s.value("effect")){
-            0->drawRect(accent.copy(alpha=pulse),style=Stroke(10*base))
-            1->drawRect(accent.copy(alpha=pulse*.12f))
-            else->drawRect(P.white.copy(alpha=pulse),size=androidx.compose.ui.geometry.Size(left*x,head*y),style=Stroke(6*base))
+        if(pulse>0){
+            val strength=if(s.value("reduce")==1) .22f else pulse
+            val c=accent.copy(alpha=strength)
+            val stroke=5*base
+            val sw=size.width
+            val sh=size.height
+            when(s.value("effect")){
+                0->drawRect(c,style=Stroke(stroke))
+                1->drawRect(accent.copy(alpha=strength*.12f))
+                2->drawRect(c,size=androidx.compose.ui.geometry.Size(left*x,head*y),style=Stroke(stroke))
+                3->{
+                    val len=24*base
+                    for(cx in listOf(0f,sw)) for(cy in listOf(0f,sh)){
+                        drawLine(c,androidx.compose.ui.geometry.Offset(cx,cy),
+                            androidx.compose.ui.geometry.Offset(if(cx==0f) len else sw-len,cy),stroke)
+                        drawLine(c,androidx.compose.ui.geometry.Offset(cx,cy),
+                            androidx.compose.ui.geometry.Offset(cx,if(cy==0f) len else sh-len),stroke)
+                    }
+                }
+                4->drawRect(c,size=androidx.compose.ui.geometry.Size(sw,6*base))
+                5->drawRect(c,topLeft=androidx.compose.ui.geometry.Offset((w-120)*x,273*y),
+                    size=androidx.compose.ui.geometry.Size(102*x,49*y),style=Stroke(stroke))
+            }
         }
         approachProgressBar()
         if(s.value("theme")==2) drawRect(P.ink.copy(alpha=.27f))

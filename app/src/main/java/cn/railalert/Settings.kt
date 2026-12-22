@@ -128,7 +128,7 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
                 }
             }
         }
-        Text(if(!wide && s.page in categories)"返回" else "返回终端",
+        Text(if(s.page==Page.SOUNDS) "返回提醒" else if(!wide && s.page in categories)"返回" else "返回终端",
             Modifier.clickable { send(Action.Back) }.padding(vertical=12.dp),color=P.cyan,fontSize=P.label)
     }
     HorizontalDivider(color=hair)
