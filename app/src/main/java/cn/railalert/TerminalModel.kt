@@ -173,7 +173,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                         commands.trySend(Cue("point"))
                     }
                     if((setting("source")==3 || setting("source")==4 && board?.point!=null) && enabled("online") && board!=null &&
-                        SystemClock.elapsedRealtime()>=autoQuery && SystemClock.elapsedRealtime()>=nextQuery &&
+                        setting("feedMode")!=2 && SystemClock.elapsedRealtime()>=autoQuery && SystemClock.elapsedRealtime()>=nextQuery &&
                         query?.isActive!=true && correctionNote.isEmpty()) refreshPublic(true)
                     val current=table
                     val now=System.currentTimeMillis()/1000.0
@@ -266,11 +266,13 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             }
         }
     }
+    private var networkFailures=0
     private var networkFailed=false
     private var nextQuery=0L
     private var query:Job?=null
     private var autoQuery=0L
     private fun refreshPublic(auto:Boolean=false){
+        if(setting("feedMode")==2) { if(!auto) error("仅图定模式不读取余票网");return }
         val original=board?:return error("车站尚未加载")
         if(setting("source")==4 && original.point==null) return error("请先定位观测点")
         if(query?.isActive==true || SystemClock.elapsedRealtime()<nextQuery){
@@ -278,19 +280,24 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             return
         }
         nextQuery=SystemClock.elapsedRealtime()+60000
-        autoQuery=SystemClock.elapsedRealtime()+300000
+        autoQuery=SystemClock.elapsedRealtime()+listOf(300000L,600000L,900000L)[setting("refreshRate")]
         if(!auto) notifyUser("正在读取正晚点")
         query=viewModelScope.launch {
             try {
                 val result=withContext(Dispatchers.IO){ PublicDelay.fetch(original) }
                 if(original!==board || setting("source")<3) return@launch
                 networkFailed=false
+                networkFailures=0
                 board=result
                 correctionNote=""
                 if(!auto) notifyUser("已匹配 ${result.updates.entries.size} 趟 · 其余沿用图定")
             } catch(e:CancellationException){ throw e }
             catch(e:Exception){
-                if(original===board) networkFailed=true
+                if(original===board) {
+                    networkFailed=true
+                    networkFailures=(networkFailures+1).coerceAtMost(5)
+                    autoQuery=SystemClock.elapsedRealtime()+minOf(900000L,60000L shl (networkFailures-1))
+                }
                 if(original===board && !auto) notifyUser("更新失败或快照过期，保留原数据",true)
             }
         }
@@ -360,6 +367,11 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     }
 
                     "public"->refreshPublic()
+                    "feedMode"->{prefs[k]=action.index
+                        if(action.index==2){query?.cancel();loadBoard(board?.point)}
+                        else autoQuery=0
+                        save()}
+                    "refreshRate"->{prefs[k]=action.index;autoQuery=0;save()}
                     "online"->{prefs[k]=action.index;save();if(action.index==0) query?.cancel() else autoQuery=0}
                     "unwatch"->{stopWatching();notifyUser("已停止文件同步")}
                     "retry"->{retryAt=0L;poll()}
@@ -416,7 +428,10 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             national->board?.events(now).orEmpty()
             else->schedule
         }
-        events=manager.candidates(raw,now)
+        val selected=if(national && !watching && setting("feedMode")==1)
+            raw.filter { it.qualityState==Quality.DELAY_ADJUSTED && it.dataSource=="余票网推算" }
+            else raw
+        events=manager.candidates(selected,now)
         if(sim() && events.isEmpty() && enabled("loop") && !clock.paused){reset();return}
         val timeout=listOf(0,15,30,60)[setting("return")]
         if(selector.manual && timeout>0 && wall-manualSince>=timeout*1000) selector.manual=false
@@ -457,7 +472,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             else -> "本地时刻表"
         }
         val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
-            train?.model?:"--",train?.trainType?:"--",train?.direction?:"--",
+            if(enabled("showModel")) train?.model?:"--" else "--",train?.trainType?:"--",train?.direction?:"--",
             if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
             if(valid && train!=null && event.remainingDistance!=null) "${(train.speedMetersPerSecond*3.6).roundToInt()} KM/H" else "--",
             if(valid && national) event?.marker?.let(::kilometer)?:"--" else if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
@@ -470,7 +485,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             adjustment=if(sim()) "${clock.rate} ×" else adjustment,
             candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",
             atStation=national && event?.atPoint==false,dataNote=note,
-            timeOnly=event?.progress==null && event?.timeProgress!=null)
+            timeOnly=event?.progress==null && event?.timeProgress!=null,
+            timeBar=if(valid && eta!=null) (1.0-delta/60.0).coerceIn(0.0,1.0).toFloat() else null)
         val interval=listOf(0,15,30,60)[setting("repeat")]
         var sounded=false
         for(e in events.sortedByDescending { it==event }) {
@@ -485,7 +501,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             record("${r.time}  提醒 · ${e.train.trainNumber} ${p.caption}")
             if(!foreground || sounded) continue
             val speak=enabled("voice") && (setting("frequency")==2 || changed && (setting("frequency")==1 || p==Phase.APPROACHING))
-            val identifier=(if(sim()) "模拟" else "时刻表推算，")+e.train.trainNumber+
+            val identifier=(if(sim()) "模拟" else "时刻表推算，")+spokenTrainNumber(e.train.trainNumber)+
                 if(e.direction in listOf("上行","下行")) e.direction else ""
             val phrase=identifier+when(p){
                 Phase.APPROACHING->"列车接近"
@@ -497,7 +513,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.4.1     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.4.2     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){

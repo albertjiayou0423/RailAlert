@@ -72,6 +72,8 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                 pages.getValue(selected).forEach { f->
                                     if(when(f.key){
                                         "point"->s.value("source")==4
+                                        "feedMode","showModel"->s.value("source")>=3
+                                        "refreshRate"->s.value("source")>=3 && s.value("online")==1
                                         "online","public"->s.value("source")>=3
                                         "watch"->s.value("source")==2
                                         "unwatch"->s.watching

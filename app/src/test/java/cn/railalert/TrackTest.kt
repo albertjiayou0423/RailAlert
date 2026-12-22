@@ -13,6 +13,12 @@ class TrackTest {
         assertEquals("VNP",match.code)
         assertTrue(match.fractions.values.all {it in 0.0..1.0})
     }
+    @Test fun waysideProjection(){
+        val tracks=TrackIndex { File("src/main/assets/rail",it).inputStream() }
+        val match=requireNotNull(tracks.locate(34.24605,113.77032))
+        assertTrue("WCN" in match.codes)
+        assertTrue(match.fractions.values.any { it in .01.. .99 })
+    }
     @Test fun lineAndDirection(){
         val index=StationIndex { File("src/main/assets/rail",it).inputStream() }
         val board=index.load("VNP")

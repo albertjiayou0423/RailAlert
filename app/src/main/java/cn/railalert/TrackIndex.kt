@@ -12,10 +12,13 @@ class TrackIndex(private val open:(String)->InputStream) {
         val scale=111195.0
         val east=scale*cos(Math.toRadians(lat))
         val stations=open("tracks.json").bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
-        val nearest=stations.entrySet().map {
-            val a=it.value.asJsonArray
-            it.key to hypot((a[2].asDouble-lat)*scale,(a[3].asDouble-lon)*east)
-        }.filter { it.second<60000 }.sortedBy { it.second }.take(6)
+        val grid=open("track_grid.json").bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
+        val cell="${floor(lat*4).toInt()},${floor(lon*4).toInt()}"
+        val codesInCell=grid[cell]?.asJsonArray?:return null
+        val nearest=codesInCell.map { it.asString }.distinct().mapNotNull { code->
+            val a=stations[code]?.asJsonArray?:return@mapNotNull null
+            code to hypot((a[2].asDouble-lat)*scale,(a[3].asDouble-lon)*east)
+        }.sortedBy { it.second }
         val all=mutableMapOf<String,Double>()
         val codes=mutableListOf<String>()
         for((code,_) in nearest){

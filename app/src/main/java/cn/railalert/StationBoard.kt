@@ -97,7 +97,7 @@ data class LineRef(val raw:String,val start:Int,val end:Int){
 data class Segment(val id:String,val number:String,val dates:Set<String>,val from:String,
     val depart:Int,val arrive:Int,val distance:Double?,val method:String="shape",val to:String="",val ref:LineRef?=null)
 
-data class Adjustment(val departure:Int,val arrival:Int,val cancelled:Boolean,val observed:Long)
+data class Adjustment(val departure:Int,val arrival:Int,val cancelled:Boolean,val observed:Long,val model:String?=null)
 
 // The overlay is scoped to a single station and never mutates the GTFS baseline.
 data class StationUpdates(val revision:Long=0,val entries:Map<String,Adjustment> = emptyMap())
@@ -146,7 +146,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
             val dep=item.getValueOrNull("depart_s")?.toInt()?:0
             val arr=item.getValueOrNull("arrive_s")?.toInt()?:dep
             require(dep in -3600..21600 && arr in -3600..21600 && leg.arrive+arr>leg.depart+dep){"修正后时间异常"}
-            merged[key]=Adjustment(dep,arr,item.getValueOrNull("cancelled")?.toBooleanStrict()?:false,observed)
+            merged[key]=Adjustment(dep,arr,item.getValueOrNull("cancelled")?.toBooleanStrict()?:false,observed,validModel(item.getValueOrNull("model")))
         }
         updates=StationUpdates(rev,merged)
         date=null
@@ -201,7 +201,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
             val direction=known?:leg.number.lastOrNull()?.digitToIntOrNull()?.let {
                 if(it%2==0) "上行" else "下行"
             }?:"--"
-            val train=SimulatedTrain(id,leg.number,type,"--",route.id,direction,motion?.distance?:0.0,
+            val train=SimulatedTrain(id,leg.number,type,run.update?.model?:"--",route.id,direction,motion?.distance?:0.0,
                 motion?.speed?:0.0,motion?.acceleration?:0.0,now)
             val observed=run.update?.observed?.toDouble()
             val quality=when {

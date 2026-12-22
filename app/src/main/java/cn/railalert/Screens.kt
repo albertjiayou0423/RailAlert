@@ -15,7 +15,7 @@ data class Readout(
     val phase:Phase=Phase.EXPECTED, val reason:String="", val right:Boolean=true,
     val progress:Float?=.57f, val locked:Boolean=false, val paused:Boolean=false,val basis:String="",val section:String="",
     val planned:String="--",val adjustment:String="未修正",val candidates:String="--",
-    val atStation:Boolean=false,val dataNote:String="",val timeOnly:Boolean=false
+    val atStation:Boolean=false,val dataNote:String="",val timeOnly:Boolean=false,val timeBar:Float?=null
 )
 
 val examples = Phase.entries.map {
@@ -53,7 +53,9 @@ val pages = mapOf(
         pick("effect","提示模式","边框|低亮脉冲|文字"),flag("switch","切换反馈"),flag("passed","预计经过提示"),
         pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒")),
     Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权文件同步|车站推算|定位观测",4),
-        flag("online","自动更新正晚点"),cmd("point","重新定位观测点"),
+        pick("feedMode","推算数据模式","混合模式|余票网直连|仅图定"),
+        flag("online","自动更新正晚点"),pick("refreshRate","刷新间隔","5 分钟|10 分钟|15 分钟"),
+        flag("showModel","显示车型",true),cmd("point","重新定位观测点"),
         cmd("public","刷新正晚点 · 余票网"),cmd("watch","选择实时修正文件"),cmd("retry","重新读取文件"),cmd("unwatch","停止文件同步"),
         cmd("import","导入 JSON / CSV / GTFS ZIP"),cmd("clear","删除本地缓存")),
     Page.SIM to listOf(Field("scene","演示场景",scenes))+transport,
