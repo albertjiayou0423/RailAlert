@@ -104,7 +104,7 @@ object TrainModels {
         } finally { conn.disconnect() }
     }
 }
-private fun java.io.InputStream.readBytesLimited(limit:Int):ByteArray {
+internal fun java.io.InputStream.readBytesLimited(limit:Int):ByteArray {
     val out=java.io.ByteArrayOutputStream()
     val buf=ByteArray(4096)
     while(true){

@@ -419,14 +419,31 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private val modelCache=linkedMapOf<ModelKey,Pair<Long,ModelRecord?>>()
     private var modelQuery:Job?=null
     private var modelNext=0L
-    private fun lookupModel(key:ModelKey){
+    private fun lookupModel(key:ModelKey,event:TrainEvent){
         val now=SystemClock.elapsedRealtime()
         if(modelQuery?.isActive==true || now<modelNext) return
         val cached=modelCache[key]
         if(cached!=null && now-cached.first<(if(cached.second==null) 300000L else 21600000L)) return
         modelNext=now+2000
+        val leg=board?.segments?.firstOrNull {
+            event.eventId=="${it.id}@${event.serviceDate}-${it.arrive}"
+        }
+        val station=leg?.to?.let { name->catalogIndex?.stations?.entries?.singleOrNull { it.value==name }?.key }
+        val stationDay=leg?.let {
+            runCatching {
+                java.time.LocalDate.parse(event.serviceDate,java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                    .plusDays(Math.floorDiv(it.arrive,86400).toLong())
+                    .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+            }.getOrNull()
+        }
         modelQuery=viewModelScope.launch {
-            val record=try { withContext(Dispatchers.IO){ TrainModels.fetchWithFallback(key) } }
+            val record=try { withContext(Dispatchers.IO){
+                val recorded=TrainModels.fetchWithFallback(key)
+                if(recorded!=null && !recorded.reference) return@withContext recorded
+                val official=if(station!=null && stationDay!=null)
+                    runCatching { StationModels.fetch(key,station,stationDay) }.getOrNull() else null
+                official?:recorded
+            } }
                 catch(e:CancellationException){throw e}
                 catch(_:Exception){null}
             if(modelCache.size>=128) modelCache.remove(modelCache.keys.first())
@@ -489,7 +506,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             enabled("showModel") && enabled("online") && train?.model=="--")
             runCatching { ModelKey(train.trainNumber,java.time.LocalDate.parse(event.serviceDate,
                 java.time.format.DateTimeFormatter.BASIC_ISO_DATE).toString()) }.getOrNull() else null
-        if(foreground && modelKey!=null) lookupModel(modelKey)
+        if(foreground && modelKey!=null && event!=null) lookupModel(modelKey,event)
         val modelRecord=if(enabled("online")) modelKey?.let { modelCache[it]?.second } else null
         val eta=event?.estimatedArrivalTime
         val delta=if(eta!=null) max(0.0,eta-now) else 0.0

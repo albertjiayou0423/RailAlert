@@ -85,6 +85,8 @@ tracks.bin 与 tracks.json 从同一份署名的前日轨迹按不超过 250 米
 
 ## 车型备用接口
 
+当天担当记录缺失时，优先使用目标区间下一站的 [12306 车站大屏](https://mobile.12306.cn/) 参考车型，按车次、站码和始发服务日核对 train_style。仅有 jiaolu_train_style 的客车车体不会作为机车型号。站屏按站码和日期缓存五分钟。实测详情见[数据接口探索](data_exploration.md)。
+
 rail.re 无匹配记录时，查询 [Open CRH Tracker 历史担当](https://crh.lihugang.top/docs/api/history-train)，按上海服务日和车次唯一匹配。仍无记录时尝试[当前时刻表参考车型](https://crh.lihugang.top/docs/api/timetable-train-current)，在主页标为“参考”。多车型冲突时不选择其中之一。匿名接口有额度限制，客户端限制请求频率并缓存结果，空结果缓存五分钟。
 
 2026-12-22 实测 G123 返回 CR400BF-GS 担当记录，V1559 时刻接口返回北京至通辽，参考车型和当天担当记录均为空。该接口无法提供 SS9G 的实际担当证明或列车实时坐标。
