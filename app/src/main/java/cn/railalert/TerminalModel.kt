@@ -423,10 +423,10 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val now=SystemClock.elapsedRealtime()
         if(modelQuery?.isActive==true || now<modelNext) return
         val cached=modelCache[key]
-        if(cached!=null && now-cached.first<21600000L) return
+        if(cached!=null && now-cached.first<(if(cached.second==null) 300000L else 21600000L)) return
         modelNext=now+2000
         modelQuery=viewModelScope.launch {
-            val record=try { withContext(Dispatchers.IO){ TrainModels.fetch(key) } }
+            val record=try { withContext(Dispatchers.IO){ TrainModels.fetchWithFallback(key) } }
                 catch(e:CancellationException){throw e}
                 catch(_:Exception){null}
             if(modelCache.size>=128) modelCache.remove(modelCache.keys.first())
@@ -521,7 +521,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             else -> "本地时刻表"
         }
         val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
-            if(enabled("showModel")) modelRecord?.model?:train?.model?:"--" else "--",train?.trainType?:"--",train?.direction?:"--",
+            if(enabled("showModel")) modelRecord?.let { (if(it.reference) "参考 " else "")+it.model }?:train?.model?:"--" else "--",train?.trainType?:"--",train?.direction?:"--",
             if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
             if(valid && train!=null && event.remainingDistance!=null) "${(train.speedMetersPerSecond*3.6).roundToInt()} KM/H" else "--",
             if(valid && national) event?.marker?.let(::kilometer)?:"--" else if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
@@ -529,7 +529,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),
-            event?.right?:true,if(valid) event?.progress?:event?.timeProgress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let { " · rail.re ${it.identifier} · ${it.date}" }?:""),
+            event?.right?:true,if(valid) event?.progress?:event?.timeProgress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let { " · ${it.source} "+(if(it.reference) "参考车型" else "${it.identifier} · ${it.date}") }?:""),
             planned=if(sim()) time(now) else event?.planned?.let(::time)?:"--",
             adjustment=if(sim()) "${clock.rate} ×" else adjustment,
             candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",

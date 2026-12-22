@@ -82,3 +82,19 @@ tracks.bin 与 tracks.json 从同一份署名的前日轨迹按不超过 250 米
 ## 0.4.9
 
 车站与定位观测模式联网查询 [rail.re](https://api.rail.re/train/G123) 的动车组记录。按车次和服务日匹配，去除编号末尾的序号后显示车型标识。详情显示来源编号和日期。无当天记录或存在多个不同编号时显示未提供。服务可能延迟或缺失，编号前缀也可能包含配属或子型标记。每个车次结果在内存缓存六小时，失败也缓存以限制请求。关闭自动更新或车型显示可停止查询。网络请求包含车次号。
+
+## 车型备用接口
+
+rail.re 无匹配记录时，查询 [Open CRH Tracker 历史担当](https://crh.lihugang.top/docs/api/history-train)，按上海服务日和车次唯一匹配。仍无记录时尝试[当前时刻表参考车型](https://crh.lihugang.top/docs/api/timetable-train-current)，在主页标为“参考”。多车型冲突时不选择其中之一。匿名接口有额度限制，客户端限制请求频率并缓存结果，空结果缓存五分钟。
+
+2026-12-22 实测 G123 返回 CR400BF-GS 担当记录，V1559 时刻接口返回北京至通辽，参考车型和当天担当记录均为空。该接口无法提供 SS9G 的实际担当证明或列车实时坐标。
+
+### 其他候选接口实测
+
+| 来源 | 结果 |
+| --- | --- |
+| [12306 搜索](https://search.12306.cn/search/v1/train/search?keyword=V1559&date=2026-12-22) | 无密钥请求返回 HTTP 200，但本次 V1559、G123 的 data 均为空；暂不用于车型。 |
+| [MoeFactory 查询](https://emutrain.github.io/features/search.html) | 公开文档列出车次与线路接口。直接 GET 返回 405，尚未验证其 POST 请求及授权条件，未接入。 |
+| [机车配属名录](https://github.com/leaf2006/CR-Locomotive-Allocation) | 项目提供机车号与配属信息，声明仅供学习交流。无法据此确定某日车次担当。 |
+
+免费查询额度和服务可用性可能变化。以上接口均不提供经验证的沿线实时定位。
