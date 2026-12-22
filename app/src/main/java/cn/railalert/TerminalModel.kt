@@ -405,6 +405,23 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         if(action is Action.Change && action.key=="lock") notifyUser("长按右下角上下行按钮解锁")
         tick()
     }
+    private val modelCache=linkedMapOf<ModelKey,Pair<Long,ModelRecord?>>()
+    private var modelQuery:Job?=null
+    private var modelNext=0L
+    private fun lookupModel(key:ModelKey){
+        val now=SystemClock.elapsedRealtime()
+        if(modelQuery?.isActive==true || now<modelNext) return
+        val cached=modelCache[key]
+        if(cached!=null && now-cached.first<21600000L) return
+        modelNext=now+2000
+        modelQuery=viewModelScope.launch {
+            val record=try { withContext(Dispatchers.IO){ TrainModels.fetch(key) } }
+                catch(e:CancellationException){throw e}
+                catch(_:Exception){null}
+            if(modelCache.size>=128) modelCache.remove(modelCache.keys.first())
+            modelCache[key]=SystemClock.elapsedRealtime() to record
+        }
+    }
     private val audioStages=mutableMapOf<String,Chime>()
     private fun tick(){
         val wall=SystemClock.elapsedRealtime()
@@ -445,6 +462,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val mode=if(selector.manual && index>=0) "MANUAL ${index+1}/${events.size}" else "AUTO"
         val valid=phase !in listOf(Phase.UNAVAILABLE,Phase.DATA_STALE,Phase.IDLE)
         val train=event?.train
+        val modelKey=if(national && event!=null && event.serviceDate.isNotBlank() &&
+            enabled("showModel") && enabled("online") && train?.model=="--")
+            runCatching { ModelKey(train.trainNumber,java.time.LocalDate.parse(event.serviceDate,
+                java.time.format.DateTimeFormatter.BASIC_ISO_DATE).toString()) }.getOrNull() else null
+        if(foreground && modelKey!=null) lookupModel(modelKey)
+        val modelRecord=if(enabled("online")) modelKey?.let { modelCache[it]?.second } else null
         val eta=event?.estimatedArrivalTime
         val delta=if(eta!=null) max(0.0,eta-now) else 0.0
         val range=event?.uncertainty?:0
@@ -475,7 +498,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             else -> "本地时刻表"
         }
         val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
-            if(enabled("showModel")) train?.model?:"--" else "--",train?.trainType?:"--",train?.direction?:"--",
+            if(enabled("showModel")) modelRecord?.model?:train?.model?:"--" else "--",train?.trainType?:"--",train?.direction?:"--",
             if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
             if(valid && train!=null && event.remainingDistance!=null) "${(train.speedMetersPerSecond*3.6).roundToInt()} KM/H" else "--",
             if(valid && national) event?.marker?.let(::kilometer)?:"--" else if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
@@ -483,7 +506,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),
-            event?.right?:true,if(valid) event?.progress?:event?.timeProgress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty(),
+            event?.right?:true,if(valid) event?.progress?:event?.timeProgress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let { " · rail.re ${it.identifier} · ${it.date}" }?:""),
             planned=if(sim()) time(now) else event?.planned?.let(::time)?:"--",
             adjustment=if(sim()) "${clock.rate} ×" else adjustment,
             candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",
@@ -525,7 +548,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.4.8     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.4.9     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){
