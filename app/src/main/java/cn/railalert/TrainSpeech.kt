@@ -4,7 +4,14 @@ package cn.railalert
 fun spokenTrainNumber(number:String):String {
     val prefixes=mapOf('G' to "高",'D' to "动",'C' to "城",'Z' to "直",
         'T' to "特",'K' to "快",'S' to "市",'Y' to "游",'L' to "临")
-    return number.trim().map { c->prefixes[c.uppercaseChar()]?:c.toString() }.joinToString("")
+    val digits="零一二三四五六七八九"
+    return number.trim().map { c->
+        when(c){
+            in '0'..'9' -> digits[c-'0'].toString()
+            '/' -> "斜杠"
+            else -> prefixes[c.uppercaseChar()]?:c.toString()
+        }
+    }.joinToString("")
 }
 
 /** Accept explicit model identifiers from a source, never infer them from a service prefix. */
