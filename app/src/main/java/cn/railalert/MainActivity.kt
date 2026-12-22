@@ -135,13 +135,12 @@ class MainActivity:ComponentActivity(){
                     val u=(start.x-(w-panelWidth)/2)/panelWidth
                     val v=(start.y-(h-panelHeight)/2)/panelHeight
                     val train=u in 0f.. .299f && v in 0f.. .18f
-                    val unlock=v>.87f && u>.72f
                     val clock=v in .86f..1f && u in .32f.. .70f
                     val initial=vm.screen.value
                     val heldDown=awaitLongPressOrCancellation(down.id)
                     if(heldDown!=null) {
                         when {
-                            initial.read.locked->if(unlock) vm.send(Action.Change("unlock"))
+                            initial.read.locked->vm.send(Action.Change("unlock"))
                             train && initial.value("detail")==1->{
                                 vm.send(Action.Open(Page.DETAIL))
                                 try {waitForUpOrCancellation()} finally {vm.send(Action.Open(Page.HOME))}

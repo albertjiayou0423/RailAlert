@@ -37,7 +37,7 @@ class TerminalTest {
         assertEquals(old,s.read.id)
         volume()
         assertNotEquals(old,s.read.id)
-        rule.onRoot().performTouchInput { longClick(percentOffset(.92f,.95f)) }
+        rule.onRoot().performTouchInput { longClick(center) }
         rule.waitUntil(3000){!s.read.locked}
     }
     @Test fun quickAndRelease(){
