@@ -67,7 +67,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
     private var tts:TextToSpeech?=null
     private var ready=false
     private var pendingSpeech:(()->Unit)?=null
-    private val sounds=mutableMapOf<Pair<Chime,Boolean>,ShortArray>()
+    private val sounds=mutableMapOf<Pair<Chime,Int>,ShortArray>()
     private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attr).setOnAudioFocusChangeListener { if(it<0) stopSound() }.build()
     private val release=Runnable { stopSound() }
@@ -114,8 +114,8 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
         }
         var duration=0L
         if(tone) {
-            val bright=s.value("timbre")==1
-            val pcm=sounds.getOrPut(c.chime to bright){ c.chime.render(bright) }
+            val timbre=s.value("timbre")
+            val pcm=sounds.getOrPut(c.chime to timbre){ c.chime.render(timbre) }
             duration=pcm.size*1000L/Chime.RATE
             player=AudioTrack.Builder().setAudioAttributes(attr).setAudioFormat(AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Chime.RATE)

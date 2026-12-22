@@ -114,8 +114,8 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
             box(w-18-dirWidth,dirTop,w-18,dirTop+dirHeight,Color(0xffffa043),32f)
             canvas.restoreToCount(save)
         }
-        run(if(r.locked) "长按解锁" else r.direction,w-13-dirWidth,dirTop,w-23,dirTop+dirHeight,
-            if(r.locked) 19f else 31f,P.ink,2,false)
+        run(r.direction,w-13-dirWidth,dirTop,w-23,dirTop+dirHeight,
+            31f,P.ink,2,false)
         val ft=310f
         box(w*.338f,ft,w*.686f,h,P.blue,10f)
         box(0f,h-15,w,h,P.blue)
@@ -142,7 +142,6 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
         }
 
         drawRect(P.rule,style=Stroke(1f))
-        if(feedback>0) drawRect(P.cyan.copy(alpha=feedback),style=Stroke(4*base))
         if(pulse>0) when(if(s.value("reduce")==1) 2 else s.value("effect")){
             0->drawRect(accent.copy(alpha=pulse),style=Stroke(10*base))
             1->drawRect(accent.copy(alpha=pulse*.12f))

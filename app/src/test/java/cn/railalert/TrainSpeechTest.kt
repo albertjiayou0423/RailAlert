@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TrainSpeechTest {
+    @Test fun soundPalettes(){
+        for(chime in Chime.entries) {
+            val hashes=(0..5).map { chime.render(it).contentHashCode() }
+            assertEquals(6,hashes.distinct().size)
+        }
+    }
     @Test fun modelValidation(){
         assertEquals("CR400AF",validModel(" CR400AF "))
         assertEquals(null,validModel("高速动车组"))

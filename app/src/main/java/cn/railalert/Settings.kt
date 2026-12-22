@@ -42,6 +42,11 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                 Box(modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                     Box(Modifier.aspectRatio(16f/9f)) { Terminal(s,Modifier,pulse,feedback,unlockProgress) }
                 }
+                if(page==Page.HOME && s.notice!=null) {
+                    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter) {
+                        Box(Modifier.padding(top=18.dp)) { NoticeBadge(s.notice) }
+                    }
+                }
                 if(page==Page.DETAIL) Detail(s.read,wide)
             } else {
                 Column(Modifier.fillMaxSize()) {

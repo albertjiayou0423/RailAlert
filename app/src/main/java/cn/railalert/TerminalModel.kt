@@ -401,6 +401,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             }
         }
         if(page!=oldPage) until=0L
+        if(action is Action.Change && action.key=="lock") notifyUser("长按右下角上下行按钮解锁")
         tick()
     }
     private fun tick(){
@@ -513,7 +514,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.4.4     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.4.5     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){
