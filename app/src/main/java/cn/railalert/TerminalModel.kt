@@ -572,7 +572,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             val pass=p==Phase.PASSED_ESTIMATED || p==Phase.PASSED_CONFIRMED
             if(p==Phase.IDLE || pass && !enabled("passed") ||
                 p in listOf(Phase.DATA_STALE,Phase.UNAVAILABLE) && !enabled("faultAlert")) continue
-            if(changed && p!=Phase.EXPECTED && enabled("visual") && wall-pulse>1400) pulse=wall
+            if(changed && p!=Phase.EXPECTED && enabled("visual") && wall-pulse>1800) pulse=wall
             if(p==Phase.EXPECTED) continue
             record("${r.time}  提醒 · ${e.train.trainNumber} ${p.caption}")
             if(!foreground || sounded) continue
@@ -589,7 +589,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.5.1     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.5.2     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){

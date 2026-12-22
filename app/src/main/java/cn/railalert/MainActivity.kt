@@ -105,17 +105,23 @@ class MainActivity:ComponentActivity(){
         setContent {
             val s by vm.screen.collectAsStateWithLifecycle()
             BackHandler(s.page!=Page.HOME){vm.send(Action.Back)}
-            LaunchedEffect(s.value("orientation"),s.value("awake")){
+            LaunchedEffect(s.value("orientation"),s.value("awake"),s.value("brightness")){
                 requestedOrientation=listOf(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR)[s.value("orientation")]
                 window.decorView.keepScreenOn=s.value("awake")==1
+                val attrs=window.attributes
+                attrs.screenBrightness=listOf(-1f,.4f,.6f,.8f,1f)[s.value("brightness")]
+                window.attributes=attrs
             }
             val pulse=remember { Animatable(0f) }
             val flash=remember { Animatable(0f) }
             LaunchedEffect(s.pulse){
                 if(s.pulse>0 && SystemClock.elapsedRealtime()-s.pulse<500){
-                    pulse.snapTo(listOf(.48f,.68f,.9f)[s.value("intensity")])
-                    pulse.animateTo(0f,tween(Panel.pulseMs))
+                    val ripple=s.value("effect")==6
+                    val strength=listOf(.72f,.88f,1f)[s.value("intensity")]
+                    pulse.snapTo(if(ripple) 1f else strength)
+                    pulse.animateTo(0f,tween(if(ripple && s.value("reduce")==0) 1600 else Panel.pulseMs,
+                        easing=LinearEasing))
                 }
             }
             LaunchedEffect(s.read.id){

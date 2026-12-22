@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.*
 import cn.railalert.Panel as P
-import kotlin.math.min
+import kotlin.math.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.geometry.*
 
 @Composable
 fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Float=0f, unlockProgress:Float=0f) {
@@ -143,7 +145,8 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
 
         drawRect(P.rule,style=Stroke(1f))
         if(pulse>0){
-            val strength=if(s.value("reduce")==1) .22f else pulse
+            val strength=if(s.value("reduce")==1) .65f else if(s.value("effect")==6)
+                listOf(.72f,.88f,1f)[s.value("intensity")] else pulse
             val c=accent.copy(alpha=strength)
             val stroke=5*base
             val sw=size.width
@@ -164,6 +167,32 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
                 4->drawRect(c,size=androidx.compose.ui.geometry.Size(sw,6*base))
                 5->drawRect(c,topLeft=androidx.compose.ui.geometry.Offset((w-120)*x,273*y),
                     size=androidx.compose.ui.geometry.Size(102*x,49*y),style=Stroke(stroke))
+                6->{
+                    val reduced=s.value("reduce")==1
+                    val t=if(reduced) .65f else (1f-pulse).coerceIn(0f,1f)
+                    val fade=if(reduced) .7f else (1f-t).pow(.65f)
+                    val opacity=strength*fade
+                    val glow=if(warning) Color(0xffff583b) else Color(0xffffbf37)
+                    val hot=Color(0xffffedb5)
+                    val rise=sh*(.12f+.83f*t)
+                    val top=sh-rise
+                    drawRect(Brush.verticalGradient(
+                        listOf(glow.copy(alpha=0f),glow.copy(alpha=.34f*opacity),
+                            hot.copy(alpha=.64f*opacity),glow.copy(alpha=.48f*opacity)),
+                        startY=top,endY=sh),topLeft=Offset(0f,top),size=Size(sw,rise))
+                    for(layer in 0..2){
+                        val y=top+rise*(.09f+layer*.25f)
+                        val wave=Path().apply {
+                            moveTo(0f,y)
+                            for(i in 0..64){
+                                val xx=sw*i/64f
+                                val yy=y+sin(i/64f*PI.toFloat()*3+ t*5+layer)*sh*.018f
+                                lineTo(xx,yy)
+                            }
+                        }
+                        drawPath(wave,hot.copy(alpha=opacity*(.58f-layer*.12f)),style=Stroke((3-layer*.6f)*base))
+                    }
+                }
             }
         }
         approachProgressBar()
