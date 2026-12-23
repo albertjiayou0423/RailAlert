@@ -10,8 +10,8 @@ android {
         applicationId = if(project.hasProperty("isolatedQa")) "cn.railalert.qa" else "cn.railalert"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "alphav0.9.1"
+        versionCode = 23
+        versionName = "0.9.2-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }

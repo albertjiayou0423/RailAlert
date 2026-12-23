@@ -17,6 +17,9 @@ class StationModelsTest {
     @Test fun coachIsNotLocomotive() {
         val body="""{"status":true,"data":[{"station_train_code":"V1559","station_telecode":"BJP",
             "start_train_date":"20261222","train_style":null,"jiaolu_train_style":"25G"}]}"""
-        assertNull(StationModels.parse(body,ModelKey("V1559","2026-12-22"),"BJP"))
+        val result=StationModels.parse(body,ModelKey("V1559","2026-12-22"),"BJP")!!
+        assertEquals("25G",result.model)
+        assertEquals("12306 交路车体",result.source)
+        assertTrue(result.reference)
     }
 }

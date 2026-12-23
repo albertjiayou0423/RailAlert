@@ -486,7 +486,17 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 if(recorded!=null && !recorded.reference) return@withContext recorded
                 val official=if(station!=null && stationDay!=null)
                     runCatching { StationModels.fetch(key,station,stationDay) }.getOrNull() else null
-                official?:recorded
+                if(official!=null) return@withContext official
+                if(leg!=null && key.number.firstOrNull() in listOf('V','N','Z','Y')){
+                    val from=catalogIndex?.stations?.entries?.singleOrNull { it.value==leg.from }?.key
+                    if(from!=null){
+                        val day=java.time.LocalDate.parse(key.day).plusDays(leg.depart/86400L)
+                        val prior=runCatching { StationModels.fetch(key,from,
+                            day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)) }.getOrNull()
+                        if(prior!=null) return@withContext prior
+                    }
+                }
+                recorded
             } }
                 catch(e:CancellationException){throw e}
                 catch(_:Exception){null}
@@ -582,7 +592,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             else -> "本地时刻表"
         }
         val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
-            if(enabled("showModel")) modelRecord?.let { (if(it.reference) "参考 " else "")+it.model }?:train?.model?:"--" else "--",train?.trainType?:"--",train?.direction?:"--",
+            if(enabled("showModel")) modelRecord?.let { (if(it.source=="12306 交路车体") "参考车体 " else if(it.reference) "参考 " else "")+it.model }?:train?.model?:"--" else "--",train?.trainType?:"--",train?.direction?:"--",
             if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
             if(valid && train!=null && event.remainingDistance!=null) "${(train.speedMetersPerSecond*3.6).roundToInt()} KM/H" else "--",
             if(valid && national) event?.marker?.let(::kilometer)?:"--" else if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
@@ -651,7 +661,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   alphav0.9.1     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.9.2-alpha     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){

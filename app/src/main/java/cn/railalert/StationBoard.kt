@@ -86,6 +86,9 @@ class StationIndex(private val open:(String)->InputStream) {
         val name=common.singleOrNull()?:high.singleOrNull()?.takeIf {number.startsWith("G") || number.startsWith("C")}?:return null
         return LineRef(name,a[name].asInt,b[name].asInt)
     }
+    private val pairs by lazy {
+        open("pairs.json").bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
+    }
     fun load(code:String):StationBoard {
         val row=GZIPInputStream(open("segments.bin")).bufferedReader().useLines { lines->
             lines.first { it.startsWith(code+"\t") }.substringAfter('\t')
@@ -94,8 +97,24 @@ class StationIndex(private val open:(String)->InputStream) {
             val a=item.asJsonArray
             val d=a[6].takeUnless { it.isJsonNull }?.asDouble
             val to=stations.getValue(code)
-            Segment(a[0].asString,a[1].asString,dates.getValue(a[2].asString),a[3].asString,
-                a[4].asInt,a[5].asInt,d,a[7].asString,to,reference(a[3].asString,to,d,a[1].asString))
+            val from=a[3].asString
+            val number=a[1].asString
+            val ref=reference(from,to,d,number)
+            val duration=(a[5].asInt-a[4].asInt).toDouble()
+            val pair=if(d==null) pairs[listOf(from,to).sorted().joinToString("|")]?.asDouble else null
+            val km=ref?.let { abs(it.end-it.start)*1000.0 }
+            val estimate=when {
+                d!=null -> null
+                pair!=null && km!=null && abs(pair-km)>max(3000.0,km*.07) -> null
+                else -> pair?:km
+            }?.takeIf { RunningCurve.fit(it,duration,number)!=null }
+            val method=when {
+                estimate==null -> a[7].asString
+                pair!=null -> "pair"
+                else -> "mileage"
+            }
+            Segment(a[0].asString,number,dates.getValue(a[2].asString),from,
+                a[4].asInt,a[5].asInt,d?:estimate,method,to,ref)
         }
         return StationBoard(stations.getValue(code),segments,LocalDate.parse(version,BASIC_ISO_DATE))
     }
@@ -204,7 +223,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
             val motion=curve?.at(now-run.start)
             val left=if(curve!=null && motion!=null) (requireNotNull(run.length)-motion.distance).coerceIn(0.0,run.length) else null
             val destination=leg.to.ifEmpty { station }
-            val route=RailwayLine(leg.from+"-"+destination,leg.ref?.name?:"--")
+            val route=RailwayLine(leg.from+"-"+destination,leg.ref?.name?:"${leg.from}–$destination 区间")
             val marker=if(leg.ref!=null && motion!=null && leg.distance!=null)
                 1000*(leg.ref.start+(leg.ref.end-leg.ref.start)*motion.distance/leg.distance) else null
             val type=passengerTrainType(leg.number)
@@ -233,6 +252,8 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
                 basis=when {
                     point!=null->"沿线定点推算"
                     motion==null->"仅到发时刻"
+                    leg.method=="pair"->"同站对轨迹中位数"
+                    leg.method=="mileage"->"站间公里差估算"
                     leg.method=="peers"->"同区间估算"
                     leg.method=="previous"->"轨迹 · ${edition.minusDays(1)}"
                     else->"线路轨迹"

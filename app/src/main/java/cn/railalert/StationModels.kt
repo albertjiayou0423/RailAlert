@@ -19,7 +19,11 @@ object StationModels {
             fun value(name:String)=row[name]?.takeIf { it.isJsonPrimitive }?.asString
             if(value("station_train_code")!=key.number || value("station_telecode")!=station ||
                 value("start_train_date")!=key.day.replace("-","")) return@mapNotNull null
-            val model=validModel(value("train_style"))?:return@mapNotNull null
+            val model=validModel(value("train_style"))?:run {
+                val coach=validModel(value("jiaolu_train_style"))
+                    ?.takeIf { it.matches(Regex("25[A-Z][A-Z0-9-]*")) }?:return@mapNotNull null
+                return@mapNotNull ModelRecord(coach,"",key.day,"12306 交路车体",true)
+            }
             ModelRecord(model,"",key.day,"12306 车站大屏",true)
         }.distinct().singleOrNull()
     }

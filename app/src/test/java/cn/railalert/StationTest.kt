@@ -102,6 +102,20 @@ class StationTest {
         assertTrue(board.events(midnight+86400).isEmpty())
     }
 
+    @Test fun overnightMileageFallback(){
+        val index=StationIndex { File("src/main/assets/rail",it).inputStream() }
+        val board=index.load("NMD")
+        val leg=board.segments.single { it.number=="V1559" }
+        assertTrue(leg.method in setOf("pair","mileage"))
+        val day=LocalDate.parse(leg.dates.first(),java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+        val now=day.atStartOfDay(china).toEpochSecond()+leg.depart+600.0
+        val event=board.events(now).single { it.train.trainNumber=="V1559" }
+        assertTrue(event.train.speedMetersPerSecond>0)
+        assertNotNull(event.marker)
+        assertTrue(event.remainingDistance!!>0)
+        assertEquals("京通铁路",event.line.name)
+    }
+
     @Test fun packagedSchedule(){
         val index=StationIndex { File("src/main/assets/rail",it).inputStream() }
         assertTrue(index.stations.size>2000)
