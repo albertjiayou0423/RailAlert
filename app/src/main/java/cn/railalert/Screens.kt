@@ -8,12 +8,15 @@ enum class Phase(val caption:String) {
 
 data class Readout(
     val id:String="demo", val train:String="G123", val line:String="京广高速铁路",
-    val model:String="CR300BF", val kind:String="高速动车组", val direction:String="上行",
+    val model:String="CRH300BF", val kind:String="高速动车组", val direction:String="上行",
     val distance:String="2.64 KM", val speed:String="250 KM/H", val km:String="K125+600",
     val eta:String="00:38", val time:String="18:42:16", val arrival:String="18:42:54",
     val source:String="SIM", val updated:String="18:42:16", val mode:String="AUTO",
     val phase:Phase=Phase.EXPECTED, val reason:String="", val right:Boolean=true,
-    val progress:Float?=.57f, val locked:Boolean=false, val paused:Boolean=false
+    val progress:Float?=.57f, val locked:Boolean=false, val paused:Boolean=false,val basis:String="",val section:String="",
+    val planned:String="--",val adjustment:String="未修正",val candidates:String="--",
+    val atStation:Boolean=false,val dataNote:String="",val timeOnly:Boolean=false,val timeBar:Float?=null,
+    val window:String=""
 )
 
 val examples = Phase.entries.map {
@@ -25,10 +28,11 @@ val examples = Phase.entries.map {
 
 enum class Page(val title:String) {
     HOME("终端"), DETAIL("车次详情"), QUICK("快捷控制"), MENU("设置中心"),
-    DISPLAY("显示"), INPUT("操作"), AUDIO("声音"), HAPTIC("振动"), ALERT("提醒"),
-    DATA("数据源状态"), SIM("模拟控制"), DEVICE("设备"), SYSTEM("系统"), DEBUG("诊断与回放")
+    WORDS("播报内容"), SOUNDS("分阶段提示音"), DISPLAY("显示"), INPUT("操作"), AUDIO("声音"), HAPTIC("振动"), ALERT("提醒"),
+    DATA("观测与数据"), SIM("模拟控制"), DEVICE("设备"), SYSTEM("系统"), DEBUG("运行诊断")
 }
-val categories = Page.entries.dropWhile { it!=Page.DISPLAY }
+val categories=listOf(Page.DISPLAY,Page.DATA,Page.ALERT,Page.AUDIO,Page.HAPTIC,Page.INPUT,Page.SIM,Page.DEVICE,Page.DEBUG,Page.SYSTEM)
+val subpages=setOf(Page.SOUNDS,Page.WORDS)
 val scenes = listOf("单车接近","上下行交替","双线同时","三线重叠","手动切车","停车重启","列车晚点","数据中断","定位失效")
 data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0)
 private fun flag(key:String,title:String,on:Boolean=true) = Field(key,title,listOf("关","开"),if(on) 1 else 0)
@@ -36,37 +40,82 @@ private fun pick(key:String,title:String,choices:String,i:Int=0)=Field(key,title
 private fun cmd(key:String,title:String)=Field(key,title)
 val transport = listOf(cmd("start","开始回放"),cmd("pause","暂停 / 恢复"),cmd("reset","重置"),
     pick("rate","模拟倍速","0.5×|1×|2×|5×|10×",1),flag("loop","循环播放"))
+val soundChoices="关闭|接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音"
 val pages = mapOf(
     Page.DISPLAY to listOf(pick("orientation","屏幕方向","横屏|竖屏|自动"),pick("font","终端字号","小|标准|大",1),
-        pick("theme","显示模式","标准|日间|夜间"),flag("awake","保持亮屏",false),
-        pick("intensity","视觉强度","低|中|高"),flag("reduce","减少动态效果",false)),
+        pick("theme","显示模式","标准|日间|夜间"),
+        pick("brightness","应用亮度","跟随系统|40%|60%|80%|100%"),flag("awake","保持亮屏",false),
+        pick("intensity","视觉强度","明显|强|极强",1),flag("reduce","减少动态效果",false)),
     Page.INPUT to listOf(flag("keys","音量键切车"),flag("swipe","左右滑动"),flag("detail","长按车次详情"),
         flag("quick","长按快捷控制"),pick("follow","跟踪方式","AUTO|MANUAL"),
         pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒")),
-    Page.AUDIO to listOf(flag("tone","提示音"),flag("voice","中文语音",false),
+    Page.AUDIO to listOf(flag("tone","提示音"),cmd("soundPage","分阶段提示音"),
         Field("level","应用内音量",(0..10).map { "${it*10}%" },5),
-        pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","测试播放")),
-    Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","短振|双振|长振"),cmd("buzz","测试振动")),
+        flag("voice","中文语音",false),cmd("words","播报内容"),pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","试听")),
+    Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","单次|双次|三次|渐强|长短|长振"),
+        pick("buzzDuration","单次振动时长","50 ms|100 ms|200 ms|400 ms|800 ms",1),
+        pick("buzzGap","振动间隔","50 ms|100 ms|200 ms|400 ms|800 ms",2),
+        pick("buzzStrength","振动强度","明显|强|极强",1),cmd("buzz","测试振动")),
+    Page.SOUNDS to listOf(pick("sound60","60 秒提示音",soundChoices,2),pick("sound30","30 秒提示音",soundChoices,3),
+        pick("sound15","15 秒提示音",soundChoices,4),pick("sound5","5 秒提示音",soundChoices,5),
+        pick("soundPass","经过提示音",soundChoices,6),pick("soundFault","异常提示音",soundChoices,7),
+        pick("previewSound","试听音色","接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音"),cmd("playAlert","试听提示音")),
     Page.ALERT to listOf(pick("lead","提前提醒","10 秒|20 秒|30 秒|60 秒|120 秒",2),flag("visual","视觉提示"),
-        pick("effect","提示模式","边框|低亮脉冲|文字"),flag("switch","切换反馈"),flag("passed","预计经过提示"),
-        pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒")),
-    Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权实时"),cmd("import","导入 JSON / CSV / GTFS ZIP"),cmd("clear","删除本地缓存")),
+        pick("effect","提示模式","边框|柔光脉冲|局部闪烁|四角标记|顶部闪光|方向灯|底部波纹",6),flag("switch","切换反馈"),flag("passed","预计经过提示",false),
+        pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒"),
+        pick("alertScope","提醒范围","全部候选|当前车次"),
+        flag("stage60","60 秒提示"),flag("stage30","30 秒提示"),
+        flag("stage15","15 秒提示"),flag("stage5","5 秒提示"),
+        flag("faultAlert","数据异常提醒"),
+        ),
+    Page.WORDS to
+        listOf("60","30","15","5","Pass","Fault","Approach").map { flag("voiceRule"+it,"语音",it!="Pass") },
+    Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权文件同步|车站推算|定位观测",4),
+        pick("feedMode","推算数据模式","混合模式|余票网直连|仅图定"),
+        flag("online","自动更新正晚点"),pick("refreshRate","刷新间隔","5 分钟|10 分钟|15 分钟"),
+        flag("showModel","显示车型",true),cmd("point","重新定位观测点"),
+        cmd("public","刷新正晚点 · 余票网"),cmd("watch","选择实时修正文件"),cmd("retry","重新读取文件"),cmd("unwatch","停止文件同步"),
+        cmd("import","导入 JSON / CSV / GTFS ZIP"),cmd("clear","删除本地缓存")),
     Page.SIM to listOf(Field("scene","演示场景",scenes))+transport,
     Page.DEVICE to listOf(cmd("gps","持续定位 / 停止"),cmd("sensors","实验传感器 / 停止"),cmd("mic","实验音量 / 停止")),
     Page.SYSTEM to listOf(cmd("erase","清空日志"),cmd("defaults","恢复默认设置")),
-    Page.DEBUG to transport+listOf("新增列车","多线来车","列车晚点","停车","数据过期","定位失效","网络断开").mapIndexed { i,s->cmd("inject$i","注入 · $s") }+cmd("erase","清空日志")
+    Page.DEBUG to listOf("新增列车","多线来车","列车晚点","停车","数据过期","定位失效","网络断开").mapIndexed { i,s->cmd("inject$i","注入 · $s") }+cmd("erase","清空日志")
 )
 val fields = pages.values.flatten().associateBy { it.key }
 val quickFields = listOf("follow","tone","vibrate","visual","pause").map { fields.getValue(it) }+
     listOf(cmd("lock","锁定终端"),cmd("settings","完整设置"))
+data class Notice(val text:String,val warning:Boolean)
 data class Screen(val read:Readout=Readout(), val page:Page=Page.HOME,
     val prefs:Map<String,Int> = emptyMap(), val info:List<String> = emptyList(),
-    val dialog:Boolean=false, val pulse:Long=0, val notice:String="") {
+    val dialog:Boolean=false, val pulse:Long=0, val notice:Notice?=null,
+    val stations:Map<String,String> = emptyMap(),val station:String="",
+    val watching:Boolean=false,val syncFailed:Boolean=false,val templates:Map<String,String> = emptyMap()) {
     fun value(key:String)=prefs[key]?:fields.getValue(key).initial
 }
 sealed interface Action {
+    data class Station(val code:String):Action
     data class Open(val page:Page):Action
     data class Change(val key:String,val index:Int=0):Action
+    data class Template(val key:String,val text:String):Action
     data class Step(val by:Int):Action
     data object Back:Action
 }
+
+val templateKeys=listOf("60","30","15","5","Pass","Fault","Approach")
+fun templateLabel(key:String)=when(key){
+    "Pass"->"预计经过"
+    "Fault"->"数据异常"
+    "Approach"->"列车接近"
+    else->"$key 秒"
+}
+fun defaultTemplate(key:String)=when(key){
+    "Pass"->"{车次}{方向}，列车预计已经过"
+    "Fault"->"{车次}，数据已过期，无法继续估算"
+    "Approach"->"{车次}{方向}，列车接近"
+    else->"{车次}{方向}，列车接近，请注意"
+}
+fun expandTemplate(text:String,number:String,direction:String,seconds:Double):String =
+    text.replace("{车次}",spokenTrainNumber(number))
+        .replace("{方向}",direction.takeIf { it in listOf("上行","下行") }?:"")
+        .replace("{倒计时}",kotlin.math.ceil(seconds.coerceAtLeast(0.0)).toInt().toString()
+            .map { if(it in '0'..'9') "零一二三四五六七八九"[it-'0'].toString() else it.toString() }.joinToString(""))

@@ -9,3 +9,5 @@ local.properties
 *.apk
 *.log
 captures/
+app/src/main/assets/licensed/
+__pycache__/

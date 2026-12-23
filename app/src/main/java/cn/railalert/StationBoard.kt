@@ -1,0 +1,242 @@
+package cn.railalert
+
+import com.google.gson.JsonParser
+import java.io.InputStream
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter.BASIC_ISO_DATE
+import java.util.zip.GZIPInputStream
+import kotlin.math.*
+
+/** Solve distance = area under a smooth speed curve with zero speed at both calls.
+ * The caps are modelling assumptions, not measured train or track restrictions.
+ */
+class RunningCurve private constructor(val length:Double,val duration:Double,val peak:Double,
+    private val up:Double,private val down:Double,cap:Double) {
+    private val cruise=duration-up-down
+    private val omega=if(cruise>=60) 2*PI*max(1.0,round(cruise/150))/cruise else 0.0
+    private val amplitude=if(omega==0.0) 0.0 else minOf(peak*.035,cap-peak,.10/(1.5*omega))
+    private fun ramp(seconds:Double,span:Double):Motion {
+        val theta=PI*seconds/span
+        return Motion(peak*.5*(seconds-span*sin(theta)/PI),
+            peak*.5*(1-cos(theta)),peak*.5*PI*sin(theta)/span)
+    }
+    fun at(elapsed:Double):Motion {
+        val t=elapsed.coerceIn(0.0,duration)
+        if(t<up) return ramp(t,up)
+        if(t<=duration-down) {
+            val base=peak*(t-up*.5)
+            if(amplitude<=0) return Motion(base,peak,0.0)
+            // Integral of sin³ over complete cycles is zero. Both joins have zero acceleration.
+            val angle=omega*(t-up)
+            val s=sin(angle)
+            val c=cos(angle)
+            val offset=amplitude/omega*(2.0/3-c+c*c*c/3)
+            return Motion(base+offset,peak+amplitude*s*s*s,3*amplitude*omega*s*s*c)
+        }
+        val reverse=ramp(duration-t,down)
+        return Motion(length-reverse.distance,reverse.speed,-reverse.acceleration)
+    }
+    fun secondsAt(fraction:Double):Double {
+        var lo=0.0
+        var hi=duration
+        repeat(32){
+            val mid=(lo+hi)/2
+            if(at(mid).distance<length*fraction) lo=mid else hi=mid
+        }
+        return hi
+    }
+    companion object {
+        fun fit(length:Double,duration:Double,number:String):RunningCurve? {
+            if(length<=0 || duration<=0 || !length.isFinite() || !duration.isFinite()) return null
+            val limits=MotionLimits.forService(number)
+            val cap=limits.speed
+            val a=PI/(2*limits.acceleration)
+            val b=PI/(2*limits.braking)
+            val disc=duration*duration-2*(a+b)*length
+            if(disc<0) return null
+            val peak=2*length/(duration+sqrt(disc))
+            if(peak>cap) return null
+            return RunningCurve(length,duration,peak,peak*a,peak*b,cap)
+        }
+    }
+}
+
+/** Read the CC BY schedule once per station, expand service days once per local day. */
+class StationIndex(private val open:(String)->InputStream) {
+    private val json=open("index.json").bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
+    private val meta=json["feed"].asJsonObject
+    val version=meta["feed_version"].asString
+    val stations=json["stations"].asJsonObject.entrySet().associate { it.key to it.value.asString }
+    private val dates=json["dates"].asJsonObject.entrySet().associate { e->
+        e.key to e.value.asJsonArray.map { it.asString }.toSet()
+    }
+    fun valid(day:LocalDate)=day.format(BASIC_ISO_DATE) in meta["feed_start_date"].asString..meta["feed_end_date"].asString
+    private val references by lazy {
+        open("lines.json").bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
+    }
+    private fun reference(from:String,to:String,d:Double?,number:String):LineRef? {
+        val a=references[from]?.asJsonObject?:return null
+        val b=references[to]?.asJsonObject?:return null
+        val common=a.keySet().intersect(b.keySet()).filter { name->
+            val km=abs(a[name].asInt-b[name].asInt)
+            km>0 && (d==null || abs(km-d/1000)<=max(3.0,km*.07))
+        }
+        val high=common.filter { it.contains("高速") || it.contains("城际") || it.contains("客专") }
+        val name=common.singleOrNull()?:high.singleOrNull()?.takeIf {number.startsWith("G") || number.startsWith("C")}?:return null
+        return LineRef(name,a[name].asInt,b[name].asInt)
+    }
+    fun load(code:String):StationBoard {
+        val row=GZIPInputStream(open("segments.bin")).bufferedReader().useLines { lines->
+            lines.first { it.startsWith(code+"\t") }.substringAfter('\t')
+        }
+        val segments=JsonParser.parseString(row).asJsonArray.map { item->
+            val a=item.asJsonArray
+            val d=a[6].takeUnless { it.isJsonNull }?.asDouble
+            val to=stations.getValue(code)
+            Segment(a[0].asString,a[1].asString,dates.getValue(a[2].asString),a[3].asString,
+                a[4].asInt,a[5].asInt,d,a[7].asString,to,reference(a[3].asString,to,d,a[1].asString))
+        }
+        return StationBoard(stations.getValue(code),segments,LocalDate.parse(version,BASIC_ISO_DATE))
+    }
+}
+
+data class LineRef(val raw:String,val start:Int,val end:Int){
+    val name=raw.removeSuffix("线")+"铁路"
+    val direction=if(raw in setOf("京沪高速线","京沪线","京津城际线","京广高速线","京广线"))
+        (if(end<start) "上行" else "下行") else "--"
+}
+data class Segment(val id:String,val number:String,val dates:Set<String>,val from:String,
+    val depart:Int,val arrive:Int,val distance:Double?,val method:String="shape",val to:String="",val ref:LineRef?=null)
+
+data class Adjustment(val departure:Int,val arrival:Int,val cancelled:Boolean,val observed:Long,val model:String?=null)
+
+// The overlay is scoped to a single station and never mutates the GTFS baseline.
+data class StationUpdates(val revision:Long=0,val entries:Map<String,Adjustment> = emptyMap())
+
+class StationBoard(val station:String,internal val segments:List<Segment>,val edition:LocalDate,val point:TrackPoint?=null):TrainDataProvider {
+    var publicStamp:Long?=null
+        private set
+    fun fromPublic(data:StationUpdates,stamp:Long)=withoutUpdates().also {
+        require(stamp>=(publicStamp?:0))
+        if(publicStamp!=null) require(data.revision>=updates.revision)
+        it.updates=data
+        it.publicStamp=stamp
+    }
+    fun withoutUpdates()=StationBoard(station,segments,edition,point)
+    var updates=StationUpdates()
+        private set
+    fun corrected(body:String,now:Long)=StationBoard(station,segments,edition,point).also {
+        it.updates=updates
+        it.applyUpdates(body,now)
+    }
+    fun applyUpdates(body:String,now:Long) {
+        val doc=JsonParser.parseString(body).asJsonObject
+        require(doc["station"]?.asString==station){"请先选择文件对应的观测站"}
+        val rev=doc.getValueOrNull("revision")?.toLongOrNull()?:error("缺少版本")
+        require(rev>0 && rev>=updates.revision){"拒绝旧版本"}
+        if(rev==updates.revision) return
+        val merged=when(doc.getValueOrNull("mode")){
+            "snapshot"->mutableMapOf()
+            "patch"->{
+                require(updates.revision>0 && doc.getValueOrNull("base")?.toLongOrNull()==updates.revision){"版本不连续，请导入完整快照"}
+                updates.entries.toMutableMap()
+            }
+            else->error("需要 snapshot 或 patch")
+        }
+        val changes=doc["changes"]?.asJsonObject?:error("缺少 changes")
+        require(changes.size()<=5000)
+        for((key,value) in changes.entrySet()){
+            val day=key.substringBefore('/')
+            val number=key.substringAfter('/')
+            val leg=segments.singleOrNull { it.number==number && day in it.dates }
+                ?:error("车次或服务日无法唯一匹配")
+            if(value.isJsonNull){merged.remove(key);continue}
+            val item=value.asJsonObject
+            val observed=Instant.parse(item["observed"]?.asString?:error("缺少观测时间")).epochSecond
+            require(observed in now-900..now+30 && observed>=(updates.entries[key]?.observed?:0)){"观测时间过期或回退"}
+            val dep=item.getValueOrNull("depart_s")?.toInt()?:0
+            val arr=item.getValueOrNull("arrive_s")?.toInt()?:dep
+            require(dep in -3600..21600 && arr in -3600..21600 && leg.arrive+arr>leg.depart+dep){"修正后时间异常"}
+            merged[key]=Adjustment(dep,arr,item.getValueOrNull("cancelled")?.toBooleanStrict()?:false,observed,validModel(item.getValueOrNull("model")))
+        }
+        updates=StationUpdates(rev,merged)
+        date=null
+    }
+    private fun com.google.gson.JsonObject.getValueOrNull(name:String)=get(name)?.asString
+    private data class Run(val leg:Segment,val day:String,val zero:Long,val update:Adjustment?,val target:Double?) {
+        val start=zero+leg.depart+(update?.departure?:0)
+        val end=zero+leg.arrive+(update?.arrival?:0)
+        val curve=leg.distance?.let { RunningCurve.fit(it,(end-start).toDouble(),leg.number) }
+        val arrival:Double?=if(target==null) end.toDouble() else curve?.let { start+it.secondsAt(target) }
+        val window=if(target!=null && curve!=null && leg.distance!=null)
+            PredictionBounds.atFraction(leg.distance,(end-start).toDouble(),target,MotionLimits.forService(leg.number))
+                ?.let { ArrivalWindow(start+it.earliest,start+it.latest) } else null
+        val length=leg.distance?.times(target?:1.0)
+        val planned=when {
+            target==null -> (zero+leg.arrive).toDouble()
+            update==null -> arrival
+            else -> leg.distance?.let { RunningCurve.fit(it,(leg.arrive-leg.depart).toDouble(),leg.number) }
+                ?.let { zero+leg.depart+it.secondsAt(target) }
+        }
+    }
+    private var date:LocalDate?=null
+    private var runs=emptyList<Run>()
+    private val published=edition.atStartOfDay(china).toEpochSecond().toDouble()
+    override fun events(now:Double):List<TrainEvent> {
+        val today=Instant.ofEpochSecond(now.toLong()).atZone(china).toLocalDate()
+        if(today!=date) {
+            runs=(-3L..1L).flatMap { offset->
+                val day=today.plusDays(offset)
+                val key=day.format(BASIC_ISO_DATE)
+                val zero=day.atStartOfDay(china).toEpochSecond()
+                segments.filter { key in it.dates }.mapNotNull {
+                    val update=updates.entries["$key/${it.number}"]
+                    val fraction=point?.fractions?.get(it.id+"@"+it.arrive)
+                    if(update?.cancelled==true || (point!=null && fraction==null)) null else Run(it,key,zero,update,fraction)
+                }
+            }.sortedBy { it.end }
+            date=today
+        }
+        return runs.asSequence().filter { now>=it.start && now<(it.arrival?:it.end.toDouble())+3 }.map { run->
+            val leg=run.leg
+            val curve=run.curve
+            val motion=curve?.at(now-run.start)
+            val left=if(curve!=null && motion!=null) (requireNotNull(run.length)-motion.distance).coerceIn(0.0,run.length) else null
+            val destination=leg.to.ifEmpty { station }
+            val route=RailwayLine(leg.from+"-"+destination,leg.ref?.name?:"--")
+            val marker=if(leg.ref!=null && motion!=null && leg.distance!=null)
+                1000*(leg.ref.start+(leg.ref.end-leg.ref.start)*motion.distance/leg.distance) else null
+            val type=passengerTrainType(leg.number)
+            val id=leg.id+"@"+run.day+"-"+leg.arrive
+            val known=leg.ref?.direction?.takeUnless { it=="--" }
+            val direction=known?:leg.number.lastOrNull()?.digitToIntOrNull()?.let {
+                if(it%2==0) "上行" else "下行"
+            }?:"--"
+            val train=SimulatedTrain(id,leg.number,type,run.update?.model?:"--",route.id,direction,motion?.distance?:0.0,
+                motion?.speed?:0.0,motion?.acceleration?:0.0,now)
+            val observed=run.update?.observed?.toDouble()
+            val quality=when {
+                run.arrival==null->Quality.UNKNOWN
+                observed==null->Quality.SCHEDULE_ESTIMATED
+                now-observed !in -30.0..900.0->Quality.STALE
+                else->Quality.DELAY_ADJUSTED
+            }
+            TrainEvent(id,train,route,left,run.length,run.arrival,direction!="下行",observed?:published,
+                if(observed==null) "图定推算" else if(publicStamp!=null) "余票网推算" else "修正推算",quality,
+                reason=if(run.arrival==null) "区间曲线不可行" else "",observedAt=observed,serviceDate=run.day,
+                section=leg.from+" → "+destination+(if(known==null && direction!="--") " · 方向按车次推算" else ""),marker=marker,
+                planned=run.planned,atPoint=point!=null,
+                timeProgress=run.arrival?.takeIf { it>run.start }?.let {
+                    ((now-run.start)/(it-run.start)).coerceIn(0.0,1.0).toFloat()
+                },arrivalWindow=run.window,
+                basis=when {
+                    point!=null->"沿线定点推算"
+                    motion==null->"仅到发时刻"
+                    leg.method=="peers"->"同区间估算"
+                    leg.method=="previous"->"轨迹 · ${edition.minusDays(1)}"
+                    else->"线路轨迹"
+                })
+        }.toList()
+    }
+}
