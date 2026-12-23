@@ -24,6 +24,23 @@ class TerminalTest {
         change("confirm")
         change("scene",3);change("pause")
     }
+    @Test fun offTrackWarning(){
+        change("source",4)
+        rule.waitUntil(5000){s.read.source!="SIM"}
+        rule.runOnIdle {
+            vm.send(Action.Open(Page.DATA))
+            vm.observeHere(android.location.Location("test").apply {
+                latitude=0.0
+                longitude=0.0
+                accuracy=5f
+                elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
+            })
+        }
+        rule.waitUntil(5000){s.notice?.text==OFF_TRACK}
+        rule.runOnIdle { vm.send(Action.Open(Page.HOME)) }
+        rule.onNodeWithText(OFF_TRACK).assertIsDisplayed()
+        assertEquals("--:--",s.read.eta)
+    }
     @Test fun settingsNavigation(){
         rule.runOnIdle { vm.send(Action.Open(Page.MENU)) }
         for(item in categories){

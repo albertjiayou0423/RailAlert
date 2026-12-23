@@ -14,6 +14,7 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.*
 
+internal const val OFF_TRACK="附近 120 米内未匹配到可靠铁路轨迹，定位观测已暂停。可切换到车站推算。"
 private val Context.preferences by preferencesDataStore("terminal")
 data class Cue(val key:String,val phrase:String="",val tone:Boolean=false,val speak:Boolean=false,
     val vibrate:Boolean=false,val chime:Chime=Chime.APPROACH)
@@ -82,13 +83,21 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             return
         }
         locating?.cancel()
-        notifyUser("正在匹配附近进站轨迹")
+        locationNote="正在匹配铁路轨迹"
+        notifyUser(locationNote)
         locating=viewModelScope.launch {
             try {
                 val match=withContext(Dispatchers.IO){
                     TrackIndex { app.assets.open("rail/$it") }.locate(fix.latitude,fix.longitude)
                 }
-                if(match==null){error("附近无可靠轨迹，未更新观测点");return@launch}
+                if(match==null && setting("source")==4){
+                    locating=null
+                    reset()
+                    loadBoard()
+                    error(OFF_TRACK)
+                    return@launch
+                }
+                if(match==null) return@launch
                 if(setting("source")!=4) return@launch
                 locating=null
                 reset()
@@ -443,7 +452,11 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 }
             }
         }
-        if(page!=oldPage) until=0L
+        if(page!=oldPage) {
+            until=0L
+            if(page==Page.HOME && setting("source")==4 && board?.point==null && locationNote==OFF_TRACK)
+                notifyUser(OFF_TRACK,true)
+        }
         if(action is Action.Change && action.key=="lock") notifyUser("长按右下角上下行按钮解锁")
         tick()
     }
@@ -638,7 +651,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.5.7     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   alphav0.9.1     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){
