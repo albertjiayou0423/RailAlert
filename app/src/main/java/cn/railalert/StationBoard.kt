@@ -37,10 +37,10 @@ class RunningCurve private constructor(val length:Double,val duration:Double,val
     companion object {
         fun fit(length:Double,duration:Double,number:String):RunningCurve? {
             if(length<=0 || duration<=0 || !length.isFinite() || !duration.isFinite()) return null
-            val emu=number.firstOrNull() in listOf('G','C','D','S')
-            val cap=(if(emu) 360 else 180)/3.6
-            val a=PI/(2*(if(emu) .82 else .49))
-            val b=PI/(2*(if(emu) .92 else .65))
+            val limits=MotionLimits.forService(number)
+            val cap=limits.speed
+            val a=PI/(2*limits.acceleration)
+            val b=PI/(2*limits.braking)
             val disc=duration*duration-2*(a+b)*length
             if(disc<0) return null
             val peak=2*length/(duration+sqrt(disc))
@@ -156,7 +156,10 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
         val start=zero+leg.depart+(update?.departure?:0)
         val end=zero+leg.arrive+(update?.arrival?:0)
         val curve=leg.distance?.let { RunningCurve.fit(it,(end-start).toDouble(),leg.number) }
-        val arrival=if(target==null) end.toDouble() else start+(curve?.secondsAt(target)?:Double.NaN)
+        val arrival:Double?=if(target==null) end.toDouble() else curve?.let { start+it.secondsAt(target) }
+        val window=if(target!=null && curve!=null && leg.distance!=null)
+            PredictionBounds.atFraction(leg.distance,(end-start).toDouble(),target,MotionLimits.forService(leg.number))
+                ?.let { ArrivalWindow(start+it.earliest,start+it.latest) } else null
         val length=leg.distance?.times(target?:1.0)
         val planned=when {
             target==null -> (zero+leg.arrive).toDouble()
@@ -183,7 +186,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
             }.sortedBy { it.end }
             date=today
         }
-        return runs.asSequence().filter { now>=it.start && now<it.arrival+3 }.map { run->
+        return runs.asSequence().filter { now>=it.start && now<(it.arrival?:it.end.toDouble())+3 }.map { run->
             val leg=run.leg
             val curve=run.curve
             val motion=curve?.at(now-run.start)
@@ -202,15 +205,19 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
                 motion?.speed?:0.0,motion?.acceleration?:0.0,now)
             val observed=run.update?.observed?.toDouble()
             val quality=when {
+                run.arrival==null->Quality.UNKNOWN
                 observed==null->Quality.SCHEDULE_ESTIMATED
                 now-observed !in -30.0..900.0->Quality.STALE
                 else->Quality.DELAY_ADJUSTED
             }
             TrainEvent(id,train,route,left,run.length,run.arrival,direction!="下行",observed?:published,
-                if(observed==null) "图定推算" else if(publicStamp!=null) "余票网推算" else "修正推算",quality,observedAt=observed,serviceDate=run.day,
+                if(observed==null) "图定推算" else if(publicStamp!=null) "余票网推算" else "修正推算",quality,
+                reason=if(run.arrival==null) "区间曲线不可行" else "",observedAt=observed,serviceDate=run.day,
                 section=leg.from+" → "+destination+(if(known==null && direction!="--") " · 方向按车次推算" else ""),marker=marker,
                 planned=run.planned,atPoint=point!=null,
-                timeProgress=((now-run.start)/(run.arrival-run.start)).coerceIn(0.0,1.0).toFloat(),
+                timeProgress=run.arrival?.takeIf { it>run.start }?.let {
+                    ((now-run.start)/(it-run.start)).coerceIn(0.0,1.0).toFloat()
+                },arrivalWindow=run.window,
                 basis=when {
                     point!=null->"沿线定点推算"
                     motion==null->"仅到发时刻"

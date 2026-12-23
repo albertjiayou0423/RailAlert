@@ -144,6 +144,11 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private var correctionNote=""
     private var foreground=false
     private val templates=mutableMapOf<String,String>()
+    private data class SettingsSnapshot(val revision:Long,val values:Map<String,Int>,
+        val station:String,val words:Map<String,String>)
+    private val settingsWrites=Channel<SettingsSnapshot>(Channel.CONFLATED)
+    private var settingsRevision=0L
+    private var settingsStatus="正在读取设置"
     private var requestPoint=true
     private var initialized=false
     private var loading:Job?=null
@@ -157,7 +162,37 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     }
     init {
         viewModelScope.launch {
-            val data=app.preferences.data.catch { record("无法读取设置",true);emit(emptyPreferences()) }.first()
+            for(snapshot in settingsWrites) {
+                var saved=false
+                for(attempt in 0..2) {
+                    try {
+                        app.preferences.edit { p->
+                            p.clear()
+                            p[booleanPreferencesKey("pointModeReady")]=true
+                            p[stationKey]=snapshot.station
+                            snapshot.words.forEach { (k,v)->p[stringPreferencesKey("voice_"+k)]=v }
+                            snapshot.values.forEach { (k,v)->p[intPreferencesKey(k)]=v }
+                        }
+                        saved=true
+                        break
+                    } catch(e:CancellationException){throw e}
+                    catch(_:java.io.IOException){if(attempt<2) delay(250L*(attempt+1))}
+                    catch(_:Exception){break}
+                }
+                if(snapshot.revision==settingsRevision) {
+                    settingsStatus=if(saved) "设置已保存" else "设置保存失败，请重新修改重试"
+                    if(!saved) error(settingsStatus)
+                }
+            }
+        }
+        viewModelScope.launch {
+            var readFailed=false
+            val data=app.preferences.data.catch {
+                readFailed=true
+                record("无法读取设置",true)
+                emit(emptyPreferences())
+            }.first()
+            settingsStatus=if(readFailed) "读取设置失败，当前使用默认值" else "已读取本地设置"
             templateKeys.forEach { k->data[stringPreferencesKey("voice_"+k)]?.let { templates[k]=it } }
             fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf { it in f.options.indices }?.let { prefs[k]=it } }
             if(data[booleanPreferencesKey("pointModeReady")]!=true && setting("source")==3) prefs["source"]=4
@@ -213,13 +248,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         notifyUser(text,true)
     }
     private fun save() {
-        val copy=prefs.toMap()
-        val code=stationCode
-        val words=templates.toMap()
-        viewModelScope.launch {
-            try { app.preferences.edit { p->p.clear();p[booleanPreferencesKey("pointModeReady")]=true;p[stationKey]=code;words.forEach { (k,v)->p[stringPreferencesKey("voice_"+k)]=v };copy.forEach { (k,v)->p[intPreferencesKey(k)]=v } } }
-            catch(e:java.io.IOException){ record("设置保存失败",true) }
-        }
+        settingsStatus="正在保存设置"
+        settingsWrites.trySend(SettingsSnapshot(++settingsRevision,prefs.toMap(),stationCode,templates.toMap()))
     }
     fun load(importing:Boolean=false,read:()->ByteArray) {
         loading?.cancel()
@@ -552,7 +582,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",
             atStation=national && event?.atPoint==false,dataNote=note,
             timeOnly=event?.progress==null && event?.timeProgress!=null,
-            timeBar=if(valid && eta!=null) (1.0-delta/60.0).coerceIn(0.0,1.0).toFloat() else null)
+            timeBar=if(valid && eta!=null) (1.0-delta/60.0).coerceIn(0.0,1.0).toFloat() else null,
+            window=if(valid) event?.arrivalWindow?.let { "${time(it.earliest)}–${time(it.latest)}" }.orEmpty() else "")
         val interval=listOf(0,15,30,60)[setting("repeat")]
         var sounded=false
         audioStages.keys.retainAll(events.map { it.eventId }.toSet())
@@ -606,7 +637,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.5.2     运行 ${formatTime((wall-began)/1000.0)}","错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.5.6     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){

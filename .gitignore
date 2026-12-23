@@ -10,3 +10,4 @@ local.properties
 *.log
 captures/
 app/src/main/assets/licensed/
+__pycache__/

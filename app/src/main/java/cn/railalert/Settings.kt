@@ -208,6 +208,8 @@ private fun BoxScope.Detail(r:Readout,wide:Boolean) {
                 }
             }
         }
+        if(r.window.isNotBlank()) Text("条件界限 ${r.window} · 固定到发时刻与假设限值",
+            Modifier.padding(horizontal=12.dp,vertical=4.dp),color=quiet,fontSize=P.small,maxLines=2)
         Row(Modifier.fillMaxWidth().background(active).padding(horizontal=12.dp,vertical=8.dp)){
             Text(r.basis.ifEmpty { if(missing) "数据状态" else r.phase.caption },Modifier.weight(1f),color=P.white,fontSize=P.small,maxLines=1)
             Text(r.dataNote,color=if(missing || r.dataNote.contains("失败")) P.amber else P.cyan,fontSize=P.small)
