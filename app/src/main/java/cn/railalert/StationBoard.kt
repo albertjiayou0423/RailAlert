@@ -14,8 +14,12 @@ import kotlin.math.*
 class RunningCurve private constructor(val length:Double,val duration:Double,val peak:Double,
     private val up:Double,private val down:Double,cap:Double) {
     private val cruise=duration-up-down
-    private val omega=if(cruise>=60) 2*PI*max(1.0,round(cruise/150))/cruise else 0.0
-    private val amplitude=if(omega==0.0) 0.0 else minOf(peak*.035,cap-peak,.10/(1.5*omega))
+    private val waves=if(cruise>=20 && cap>peak) {
+        val slow=2*PI*max(1.0,round(cruise/48))/cruise
+        val fast=2*PI*max(2.0,round(cruise/17))/cruise
+        val amplitude=minOf(peak*.05,cap-peak,.14/(1.5*(.7*slow+.3*fast)))
+        listOf(slow to amplitude*.7,fast to amplitude*.3)
+    } else emptyList()
     private fun ramp(seconds:Double,span:Double):Motion {
         val theta=PI*seconds/span
         return Motion(peak*.5*(seconds-span*sin(theta)/PI),
@@ -26,13 +30,19 @@ class RunningCurve private constructor(val length:Double,val duration:Double,val
         if(t<up) return ramp(t,up)
         if(t<=duration-down) {
             val base=peak*(t-up*.5)
-            if(amplitude<=0) return Motion(base,peak,0.0)
-            // Integral of sin³ over complete cycles is zero. Both joins have zero acceleration.
-            val angle=omega*(t-up)
-            val s=sin(angle)
-            val c=cos(angle)
-            val offset=amplitude/omega*(2.0/3-c+c*c*c/3)
-            return Motion(base+offset,peak+amplitude*s*s*s,3*amplitude*omega*s*s*c)
+            var offset=0.0
+            var speed=peak
+            var acceleration=0.0
+            // Complete cycles preserve the fitted distance and smooth joins.
+            for((omega,amplitude) in waves) {
+                val angle=omega*(t-up)
+                val s=sin(angle)
+                val c=cos(angle)
+                offset+=amplitude/omega*(2.0/3-c+c*c*c/3)
+                speed+=amplitude*s*s*s
+                acceleration+=3*amplitude*omega*s*s*c
+            }
+            return Motion(base+offset,speed,acceleration)
         }
         val reverse=ramp(duration-t,down)
         return Motion(length-reverse.distance,reverse.speed,-reverse.acceleration)
