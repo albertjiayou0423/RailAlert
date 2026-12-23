@@ -10,7 +10,7 @@ Android 单车全屏终端，用于离线模拟和辅助观测。首次启动默
 
 ```powershell
 .\gradlew.bat assembleDebug testDebugUnitTest lintDebug
-.\gradlew.bat connectedDebugAndroidTest
+.\gradlew.bat -PisolatedQa connectedDebugAndroidTest
 adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 ```
 

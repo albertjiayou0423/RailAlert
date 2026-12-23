@@ -368,7 +368,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 save()
             }
             is Action.Open->if(!locked) page=action.page
-            Action.Back->if(confirm) confirm=false else if(page==Page.SOUNDS) page=Page.ALERT else page=if(page in categories &&
+            Action.Back->if(confirm) confirm=false else if(page in subpages) page=Page.AUDIO else page=if(page in categories &&
                 app.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT) Page.MENU else Page.HOME
             is Action.Step->if(page==Page.HOME && events.size>1) {
                 selector.step(events,action.by)
@@ -379,6 +379,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 if(locked && k!="unlock") return
                 when(k){
                     "soundPage"->page=Page.SOUNDS
+                    "words"->page=Page.WORDS
                     "playAlert"->{commands.trySend(Cue("playAlert",chime=Chime.entries[(setting("previewSound")).coerceIn(0,7)]))}
                     "unlock"->locked=false
                     "lock"->{ locked=true;page=Page.HOME }
@@ -637,7 +638,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.5.6     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.5.7     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA->when(setting("source")){

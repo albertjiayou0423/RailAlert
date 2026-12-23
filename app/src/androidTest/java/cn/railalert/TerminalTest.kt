@@ -20,8 +20,22 @@ class TerminalTest {
     }
     @Before fun init(){
         rule.waitUntil(8000){s.read.id!="demo"}
+        check(rule.activity.packageName=="cn.railalert.qa") { "Use -PisolatedQa" }
         change("confirm")
         change("scene",3);change("pause")
+    }
+    @Test fun settingsNavigation(){
+        rule.runOnIdle { vm.send(Action.Open(Page.MENU)) }
+        for(item in categories){
+            rule.onNodeWithText(item.title).performScrollTo().performClick()
+            rule.waitUntil(3000){s.page==item}
+            if(item==Page.AUDIO) for(child in subpages){
+                rule.onNodeWithText(child.title).performScrollTo().performClick()
+                rule.waitUntil(3000){s.page==child}
+                rule.onNodeWithText("返回声音").performClick()
+                rule.waitUntil(3000){s.page==Page.AUDIO}
+            }
+        }
     }
     @Test fun keysSwipeAndLock(){
         val first=s.read.id
@@ -51,7 +65,7 @@ class TerminalTest {
         rule.onNodeWithText("完整设置").assertIsDisplayed().performClick()
         rule.onNodeWithText("屏幕方向").assertIsDisplayed()
         rule.runOnIdle { vm.send(Action.Back) }
-        rule.onRoot().performTouchInput { down(percentOffset(.13f,.10f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset.Zero) }
+        rule.onRoot().performTouchInput { down(percentOffset(.22f,.10f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset.Zero) }
         rule.waitUntil(3000){s.page==Page.DETAIL}
         rule.onNodeWithText("当前 / 候选").assertIsDisplayed()
         rule.onNodeWithText("车型").assertIsDisplayed()

@@ -12,7 +12,10 @@ import kotlin.math.*
  * The caps are modelling assumptions, not measured train or track restrictions.
  */
 class RunningCurve private constructor(val length:Double,val duration:Double,val peak:Double,
-    private val up:Double,private val down:Double) {
+    private val up:Double,private val down:Double,cap:Double) {
+    private val cruise=duration-up-down
+    private val omega=if(cruise>=60) 2*PI*max(1.0,round(cruise/150))/cruise else 0.0
+    private val amplitude=if(omega==0.0) 0.0 else minOf(peak*.035,cap-peak,.10/(1.5*omega))
     private fun ramp(seconds:Double,span:Double):Motion {
         val theta=PI*seconds/span
         return Motion(peak*.5*(seconds-span*sin(theta)/PI),
@@ -21,7 +24,16 @@ class RunningCurve private constructor(val length:Double,val duration:Double,val
     fun at(elapsed:Double):Motion {
         val t=elapsed.coerceIn(0.0,duration)
         if(t<up) return ramp(t,up)
-        if(t<=duration-down) return Motion(peak*(t-up*.5),peak,0.0)
+        if(t<=duration-down) {
+            val base=peak*(t-up*.5)
+            if(amplitude<=0) return Motion(base,peak,0.0)
+            // Integral of sin³ over complete cycles is zero. Both joins have zero acceleration.
+            val angle=omega*(t-up)
+            val s=sin(angle)
+            val c=cos(angle)
+            val offset=amplitude/omega*(2.0/3-c+c*c*c/3)
+            return Motion(base+offset,peak+amplitude*s*s*s,3*amplitude*omega*s*s*c)
+        }
         val reverse=ramp(duration-t,down)
         return Motion(length-reverse.distance,reverse.speed,-reverse.acceleration)
     }
@@ -45,7 +57,7 @@ class RunningCurve private constructor(val length:Double,val duration:Double,val
             if(disc<0) return null
             val peak=2*length/(duration+sqrt(disc))
             if(peak>cap) return null
-            return RunningCurve(length,duration,peak,peak*a,peak*b)
+            return RunningCurve(length,duration,peak,peak*a,peak*b,cap)
         }
     }
 }

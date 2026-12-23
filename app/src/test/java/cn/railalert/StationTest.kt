@@ -78,6 +78,12 @@ class StationTest {
         assertEquals(0.0,curve.at(1200.0).speed,1e-6)
         assertEquals(70000.0,curve.at(1200.0).distance,1e-6)
         val samples=(0..1200).map { curve.at(it.toDouble()) }
+        assertTrue(samples.subList(300,900).map { it.speed }.distinct().size>20)
+        for(t in 200..1000 step 7){
+            val v=(curve.at(t+.001).distance-curve.at(t-.001).distance)/.002
+            assertEquals(curve.at(t.toDouble()).speed,v,1e-5)
+            assertEquals(t.toDouble(),curve.secondsAt(curve.at(t.toDouble()).distance/curve.length),1e-5)
+        }
         assertTrue(samples.zipWithNext().all { (a,b)->b.distance>=a.distance })
         assertTrue(samples.all { it.acceleration in -.92.. .82 && it.speed in 0.0..100.0 })
         assertNull(RunningCurve.fit(75000.0,400.0,"G123"))

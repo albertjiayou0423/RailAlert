@@ -92,6 +92,7 @@ class DemoTrainDataProvider(val scene:Int):TrainDataProvider {
         val railway=lines[line]
         val speed=when(line){0->250/3.6;1->120/3.6;else->300/3.6}
         val profile=when {
+            scene==0 && index==0->listOf(9.0 to speed-1.25,18.0 to speed+1.25,9.0 to speed)
             index!=0->emptyList()
             scene==5->listOf(15.0 to 0.0,12.0 to 0.0,24.0 to speed)
             scene==6->listOf(16.0 to speed*.35,25.0 to speed*.35,16.0 to speed)

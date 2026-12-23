@@ -28,10 +28,11 @@ val examples = Phase.entries.map {
 
 enum class Page(val title:String) {
     HOME("终端"), DETAIL("车次详情"), QUICK("快捷控制"), MENU("设置中心"),
-    SOUNDS("提示音设置"), DISPLAY("显示"), INPUT("操作"), AUDIO("声音"), HAPTIC("振动"), ALERT("提醒"),
-    DATA("数据源状态"), SIM("模拟控制"), DEVICE("设备"), SYSTEM("系统"), DEBUG("诊断与回放")
+    WORDS("播报内容"), SOUNDS("分阶段提示音"), DISPLAY("显示"), INPUT("操作"), AUDIO("声音"), HAPTIC("振动"), ALERT("提醒"),
+    DATA("观测与数据"), SIM("模拟控制"), DEVICE("设备"), SYSTEM("系统"), DEBUG("运行诊断")
 }
-val categories = Page.entries.dropWhile { it!=Page.DISPLAY }
+val categories=listOf(Page.DISPLAY,Page.DATA,Page.ALERT,Page.AUDIO,Page.HAPTIC,Page.INPUT,Page.SIM,Page.DEVICE,Page.DEBUG,Page.SYSTEM)
+val subpages=setOf(Page.SOUNDS,Page.WORDS)
 val scenes = listOf("单车接近","上下行交替","双线同时","三线重叠","手动切车","停车重启","列车晚点","数据中断","定位失效")
 data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0)
 private fun flag(key:String,title:String,on:Boolean=true) = Field(key,title,listOf("关","开"),if(on) 1 else 0)
@@ -48,9 +49,9 @@ val pages = mapOf(
     Page.INPUT to listOf(flag("keys","音量键切车"),flag("swipe","左右滑动"),flag("detail","长按车次详情"),
         flag("quick","长按快捷控制"),pick("follow","跟踪方式","AUTO|MANUAL"),
         pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒")),
-    Page.AUDIO to listOf(flag("tone","提示音"),flag("voice","中文语音",false),
+    Page.AUDIO to listOf(flag("tone","提示音"),cmd("soundPage","分阶段提示音"),
         Field("level","应用内音量",(0..10).map { "${it*10}%" },5),
-        pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","试听")),
+        flag("voice","中文语音",false),cmd("words","播报内容"),pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","试听")),
     Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","单次|双次|三次|渐强|长短|长振"),
         pick("buzzDuration","单次振动时长","50 ms|100 ms|200 ms|400 ms|800 ms",1),
         pick("buzzGap","振动间隔","50 ms|100 ms|200 ms|400 ms|800 ms",2),
@@ -66,7 +67,8 @@ val pages = mapOf(
         flag("stage60","60 秒提示"),flag("stage30","30 秒提示"),
         flag("stage15","15 秒提示"),flag("stage5","5 秒提示"),
         flag("faultAlert","数据异常提醒"),
-        cmd("soundPage","提示音设置"))+
+        ),
+    Page.WORDS to
         listOf("60","30","15","5","Pass","Fault","Approach").map { flag("voiceRule"+it,"语音",it!="Pass") },
     Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权文件同步|车站推算|定位观测",4),
         pick("feedMode","推算数据模式","混合模式|余票网直连|仅图定"),
@@ -77,7 +79,7 @@ val pages = mapOf(
     Page.SIM to listOf(Field("scene","演示场景",scenes))+transport,
     Page.DEVICE to listOf(cmd("gps","持续定位 / 停止"),cmd("sensors","实验传感器 / 停止"),cmd("mic","实验音量 / 停止")),
     Page.SYSTEM to listOf(cmd("erase","清空日志"),cmd("defaults","恢复默认设置")),
-    Page.DEBUG to transport+listOf("新增列车","多线来车","列车晚点","停车","数据过期","定位失效","网络断开").mapIndexed { i,s->cmd("inject$i","注入 · $s") }+cmd("erase","清空日志")
+    Page.DEBUG to listOf("新增列车","多线来车","列车晚点","停车","数据过期","定位失效","网络断开").mapIndexed { i,s->cmd("inject$i","注入 · $s") }+cmd("erase","清空日志")
 )
 val fields = pages.values.flatten().associateBy { it.key }
 val quickFields = listOf("follow","tone","vibrate","visual","pause").map { fields.getValue(it) }+

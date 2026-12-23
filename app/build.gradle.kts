@@ -7,11 +7,11 @@ android {
     namespace = "cn.railalert"
     compileSdk = 35
     defaultConfig {
-        applicationId = "cn.railalert"
+        applicationId = if(project.hasProperty("isolatedQa")) "cn.railalert.qa" else "cn.railalert"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.5.6"
+        versionCode = 21
+        versionName = "0.5.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }

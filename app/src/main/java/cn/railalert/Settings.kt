@@ -58,7 +58,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                             Column(Modifier.fillMaxWidth(if(wide) .24f else 1f).fillMaxHeight()
                                 .background(surface).verticalScroll(rememberScrollState())) {
                                 categories.forEach { item->
-                                    val on=item==selected
+                                    val on=item==selected || item==Page.AUDIO && selected in subpages
                                     Row(Modifier.fillMaxWidth().background(if(on) active else surface)
                                         .clickable { send(Action.Open(item)) }.heightIn(min=P.control),
                                         verticalAlignment=Alignment.CenterVertically) {
@@ -71,7 +71,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                         }
                         if(wide || page!=Page.MENU) key(selected) {
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)) {
-                                if(selected==Page.DATA && s.value("source") in 2..3) StationPicker(s,send)
+
                                 if(selected==Page.DEVICE || selected==Page.HAPTIC || selected==Page.SYSTEM)
                                     Info(s.info)
                                 pages.getValue(selected).filterNot { it.key.startsWith("voiceRule") }.forEach { f->
@@ -86,9 +86,33 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                         "clear"->s.value("source")==1
                                         else->true
                                     })
-                                        Control(f,s,send)
+                                        {
+                                            val section=when(f.key){
+                                                "orientation"->"屏幕"
+                                                "theme"->"亮度与外观"
+                                                "intensity"->"提醒效果"
+                                                "lead"->"触发条件"
+                                                "visual"->"视觉与反馈"
+                                                "repeat"->"提醒范围与频率"
+                                                "stage60"->"倒计时节点"
+                                                "tone"->"铃声与音量"
+                                                "voice"->"语音播报"
+                                                "play"->"音色试听"
+                                                "sound60"->"接近提醒"
+                                                "soundPass"->"状态变化"
+                                                "previewSound"->"试听"
+                                                "feedMode"->"联网与推算"
+                                                "import"->"本地文件"
+                                                "follow"->"车次跟踪"
+                                                "buzzDuration"->"振动参数"
+                                                else->null
+                                            }
+                                            if(section!=null) Text(section,Modifier.padding(top=14.dp,bottom=4.dp),color=P.cyan,fontSize=14.sp)
+                                            Control(f,s,send)
+                                            if(f.key=="source" && s.value("source") in 2..3) StationPicker(s,send)
+                                        }
                                 }
-                                if(selected==Page.ALERT) TemplateEditor(s,send)
+                                if(selected==Page.WORDS) TemplateEditor(s,send)
                                 if(selected==Page.DATA || selected==Page.DEBUG) Info(s.info)
                                 if(selected==Page.ALERT || selected==Page.SYSTEM || selected==Page.DATA)
                                     Info(listOf("仅供辅助观测，不能据此进入或穿越铁路。"))
@@ -98,7 +122,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                 }
             }
             if(s.dialog) AlertDialog(onDismissRequest={send(Action.Back)},shape=RectangleShape,
-                title={Text("恢复默认设置？")},text={Text("重置参数并重新开始模拟，保留导入文件。")},
+                title={Text("恢复默认设置？")},text={Text("重置参数并恢复定位观测，保留导入文件。")},
                 confirmButton={TextButton({send(Action.Change("confirm"))}){Text("确认恢复")}},
                 dismissButton={TextButton({send(Action.Back)}){Text("取消")}})
         }
@@ -113,7 +137,7 @@ private fun Info(lines:List<String>) {
 
 @Composable
 private fun Header(s:Screen,wide:Boolean,send:Send) {
-    val title=if(wide && s.page in categories) "设置中心" else s.page.title
+    val title=if(s.page in subpages) s.page.title else if(wide && s.page in categories) "设置中心" else s.page.title
     Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=16.dp),
         verticalAlignment=Alignment.CenterVertically) {
         if(wide) Text(title,fontWeight=P.strong,color=P.white,fontSize=20.sp)
@@ -128,7 +152,7 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
                 }
             }
         }
-        Text(if(s.page==Page.SOUNDS) "返回提醒" else if(!wide && s.page in categories)"返回" else "返回终端",
+        Text(if(s.page in subpages) "返回声音" else if(!wide && s.page in categories)"返回" else "返回终端",
             Modifier.clickable { send(Action.Back) }.padding(vertical=12.dp),color=P.cyan,fontSize=P.label)
     }
     HorizontalDivider(color=hair)
