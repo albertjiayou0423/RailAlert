@@ -17,13 +17,6 @@ class TrainSpeechTest {
             expandTemplate("{车次}{方向}，剩余{倒计时}秒","G1203","上行",5.0))
         assertEquals("动二二八",expandTemplate("{车次}{方向}","D228","--",0.0))
     }
-    @Test fun countdownStages(){
-        assertEquals(Chime.EARLY,Chime.countdown(60.0))
-        assertEquals(Chime.SOON,Chime.countdown(30.0))
-        assertEquals(Chime.NEAR,Chime.countdown(15.0))
-        assertEquals(Chime.IMMINENT,Chime.countdown(5.0))
-        assertEquals(null,Chime.countdown(61.0))
-    }
     @Test fun modelValidation(){
         assertEquals("CR400AF",validModel(" CR400AF "))
         assertEquals(null,validModel("高速动车组"))

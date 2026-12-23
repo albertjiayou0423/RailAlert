@@ -30,6 +30,6 @@ class PredictionBoundsTest {
         assertNull(e.estimatedArrivalTime)
         assertNull(e.arrivalWindow)
         assertNull(e.remainingDistance)
-        assertEquals(Phase.UNAVAILABLE,WarningMachine.state(e,now,30))
+        assertEquals(Phase.UNAVAILABLE,WarningMachine.state(e,now,3000.0))
     }
 }

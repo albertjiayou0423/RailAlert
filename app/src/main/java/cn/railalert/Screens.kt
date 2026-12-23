@@ -15,7 +15,7 @@ data class Readout(
     val phase:Phase=Phase.EXPECTED, val reason:String="", val right:Boolean=true,
     val progress:Float?=.57f, val locked:Boolean=false, val paused:Boolean=false,val basis:String="",val section:String="",
     val planned:String="--",val adjustment:String="未修正",val candidates:String="--",
-    val atStation:Boolean=false,val dataNote:String="",val timeOnly:Boolean=false,val timeBar:Float?=null,
+    val atStation:Boolean=false,val dataNote:String="",val distanceBar:Float?=null,
     val window:String=""
 )
 
@@ -56,16 +56,16 @@ val pages = mapOf(
         pick("buzzDuration","单次振动时长","50 ms|100 ms|200 ms|400 ms|800 ms",1),
         pick("buzzGap","振动间隔","50 ms|100 ms|200 ms|400 ms|800 ms",2),
         pick("buzzStrength","振动强度","明显|强|极强",1),cmd("buzz","测试振动")),
-    Page.SOUNDS to listOf(pick("sound60","60 秒提示音",soundChoices,2),pick("sound30","30 秒提示音",soundChoices,3),
-        pick("sound15","15 秒提示音",soundChoices,4),pick("sound5","5 秒提示音",soundChoices,5),
+    Page.SOUNDS to listOf(pick("sound60","进入预警距离",soundChoices,2),pick("sound30","剩余 50% 提示音",soundChoices,3),
+        pick("sound15","剩余 25% 提示音",soundChoices,4),pick("sound5","剩余 10% 提示音",soundChoices,5),
         pick("soundPass","经过提示音",soundChoices,6),pick("soundFault","异常提示音",soundChoices,7),
         pick("previewSound","试听音色","接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音"),cmd("playAlert","试听提示音")),
-    Page.ALERT to listOf(pick("lead","提前提醒","10 秒|20 秒|30 秒|60 秒|120 秒",2),flag("visual","视觉提示"),
+    Page.ALERT to listOf(pick("lead","提前预警距离","0.5 km|1 km|3 km|5 km|10 km",2),flag("visual","视觉提示"),
         pick("effect","提示模式","边框|柔光脉冲|局部闪烁|四角标记|顶部闪光|方向灯|底部波纹",6),flag("switch","切换反馈"),flag("passed","预计经过提示",false),
         pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒"),
         pick("alertScope","提醒范围","全部候选|当前车次"),
-        flag("stage60","60 秒提示"),flag("stage30","30 秒提示"),
-        flag("stage15","15 秒提示"),flag("stage5","5 秒提示"),
+        flag("stage60","进入预警距离提示"),flag("stage30","剩余 50% 提示"),
+        flag("stage15","剩余 25% 提示"),flag("stage5","剩余 10% 提示"),
         flag("faultAlert","数据异常提醒"),
         ),
     Page.WORDS to
@@ -106,7 +106,11 @@ fun templateLabel(key:String)=when(key){
     "Pass"->"预计经过"
     "Fault"->"数据异常"
     "Approach"->"列车接近"
-    else->"$key 秒"
+    "60"->"进入预警距离"
+    "30"->"剩余 50%"
+    "15"->"剩余 25%"
+    "5"->"剩余 10%"
+    else->key
 }
 fun defaultTemplate(key:String)=when(key){
     "Pass"->"{车次}{方向}，列车预计已经过"

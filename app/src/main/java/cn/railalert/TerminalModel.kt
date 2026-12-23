@@ -550,7 +550,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val timeout=listOf(0,15,30,60)[setting("return")]
         if(selector.manual && timeout>0 && wall-manualSince>=timeout*1000) selector.manual=false
         val event=selector.select(events,now)
-        val lead=listOf(10,20,30,60,120)[setting("lead")]
+        val lead=DistanceWarning.range(setting("lead"))
         val phase=if(issue!="") Phase.UNAVAILABLE else WarningMachine.state(event,now,lead)
         val index=events.indexOf(event)
         val mode=if(selector.manual && index>=0) "MANUAL ${index+1}/${events.size}" else "AUTO"
@@ -600,13 +600,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),
-            event?.right?:true,if(valid) event?.progress?:event?.timeProgress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let { " · ${it.source} "+(if(it.reference) "参考车型" else "${it.identifier} · ${it.date}") }?:""),
+            event?.right?:true,if(valid) event?.progress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let { " · ${it.source} "+(if(it.reference) "参考车型" else "${it.identifier} · ${it.date}") }?:""),
             planned=if(sim()) time(now) else event?.planned?.let(::time)?:"--",
             adjustment=if(sim()) "${clock.rate} ×" else adjustment,
             candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",
             atStation=national && event?.atPoint==false,dataNote=note,
-            timeOnly=event?.progress==null && event?.timeProgress!=null,
-            timeBar=if(valid && eta!=null) (1.0-delta/60.0).coerceIn(0.0,1.0).toFloat() else null,
+            distanceBar=if(valid) DistanceWarning.progress(event,lead) else null,
             window=if(valid) event?.arrivalWindow?.let { "${time(it.earliest)}–${time(it.latest)}" }.orEmpty() else "")
         val interval=listOf(0,15,30,60)[setting("repeat")]
         var sounded=false
@@ -615,7 +614,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(setting("alertScope")==1 && e!=event) continue
             val p=WarningMachine.state(e,now,lead)
             val stage=if(p==Phase.EXPECTED || p==Phase.APPROACHING)
-                e.estimatedArrivalTime?.let { Chime.countdown(it-now) } else null
+                DistanceWarning.stage(e,lead) else null
             val stageEnabled=when(stage){
                 Chime.EARLY->enabled("stage60")
                 Chime.SOON->enabled("stage30")

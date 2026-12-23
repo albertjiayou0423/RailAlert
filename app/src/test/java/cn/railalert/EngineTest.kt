@@ -21,7 +21,7 @@ class EngineTest {
                 assertEquals(candidates.isEmpty(),active==null)
                 for(e in candidates){
                     assertTrue(e.train.speedMetersPerSecond>=0)
-                    val state=WarningMachine.state(e,now,30)
+                    val state=WarningMachine.state(e,now,3000.0)
                     assertNotEquals(Phase.PASSED_CONFIRMED,state)
                     if(state==Phase.PASSED_ESTIMATED) passed=true
                     e.progress?.let { v->
@@ -78,13 +78,13 @@ class EngineTest {
         assertTrue(demo.events(43.0).first().remainingDistance!!<0)
     }
     @Test fun states(){
-        assertEquals(Phase.IDLE,WarningMachine.state(null,0.0,30))
-        assertEquals(Phase.EXPECTED,WarningMachine.state(g,0.0,30))
-        assertEquals(Phase.APPROACHING,WarningMachine.state(g,11.0,30))
-        assertEquals(Phase.PASSED_ESTIMATED,WarningMachine.state(g.copy(measuredPass=true),39.0,30))
-        assertEquals(Phase.PASSED_CONFIRMED,WarningMachine.state(g.copy(measuredPass=true,qualityState=Quality.AUTHORIZED_OBSERVED,observedAt=39.0),39.0,30))
-        assertEquals(Phase.DATA_STALE,WarningMachine.state(DemoTrainDataProvider(7).events(8.0).first(),8.0,30))
-        assertEquals(Phase.UNAVAILABLE,WarningMachine.state(DemoTrainDataProvider(8).events(8.0).first(),8.0,30))
+        assertEquals(Phase.IDLE,WarningMachine.state(null,0.0,3000.0))
+        assertEquals(Phase.EXPECTED,WarningMachine.state(g,0.0,2000.0))
+        assertEquals(Phase.APPROACHING,WarningMachine.state(g,11.0,3000.0))
+        assertEquals(Phase.PASSED_ESTIMATED,WarningMachine.state(g.copy(measuredPass=true,remainingDistance=-1.0),39.0,3000.0))
+        assertEquals(Phase.PASSED_CONFIRMED,WarningMachine.state(g.copy(measuredPass=true,qualityState=Quality.AUTHORIZED_OBSERVED,observedAt=39.0),39.0,3000.0))
+        assertEquals(Phase.DATA_STALE,WarningMachine.state(DemoTrainDataProvider(7).events(8.0).first(),8.0,3000.0))
+        assertEquals(Phase.UNAVAILABLE,WarningMachine.state(DemoTrainDataProvider(8).events(8.0).first(),8.0,3000.0))
     }
     @Test fun multipleLines(){
         val m=MultiLineEventManager()

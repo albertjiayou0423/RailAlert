@@ -78,7 +78,7 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
         }
         fun approachProgressBar() {
             box(0f,0f,w,P.rail,P.blue)
-            r.timeBar?.let {
+            r.distanceBar?.let {
                 val n=w*it.coerceIn(0f,1f)
                 if(r.right) box(0f,0f,n,P.rail,P.red) else box(w-n,0f,w,P.rail,P.red)
             }

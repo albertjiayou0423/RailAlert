@@ -94,7 +94,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                                 "lead"->"触发条件"
                                                 "visual"->"视觉与反馈"
                                                 "repeat"->"提醒范围与频率"
-                                                "stage60"->"倒计时节点"
+                                                "stage60"->"距离节点"
                                                 "tone"->"铃声与音量"
                                                 "voice"->"语音播报"
                                                 "play"->"音色试听"
@@ -199,7 +199,7 @@ private fun BoxScope.Detail(r:Readout,wide:Boolean) {
         (if(r.source=="SIM") "模拟时钟" else if(r.atStation) "图定到站" else "图定推算") to r.planned,
         (if(r.source=="SIM") "回放倍速" else "预计偏差") to r.adjustment,
         "公里标" to r.km,
-        (if(r.timeOnly) "时间进度" else "距离进度") to (r.progress?.let { "${(100*it).roundToInt()}%" }?:"--"),
+        "距离进度" to (r.progress?.let { "${(100*it).roundToInt()}%" }?:"--"),
         "车型" to r.model,
         "类型" to r.kind,
         "方向" to r.direction,

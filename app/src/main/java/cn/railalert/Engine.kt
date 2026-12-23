@@ -151,14 +151,34 @@ class DemoTrainDataProvider(val scene:Int):TrainDataProvider {
     }
 }
 
+object DistanceWarning {
+    val ranges=listOf(500,1000,3000,5000,10000)
+    fun range(index:Int)=ranges.getOrElse(index){3000}.toDouble()
+    fun remaining(e:TrainEvent?):Double? = e?.remainingDistance?.takeIf {
+        it.isFinite() && e.qualityState !in setOf(Quality.STALE,Quality.UNKNOWN) && e.reason.isEmpty()
+    }
+    fun progress(e:TrainEvent?,range:Double):Float? = remaining(e)?.let {
+        (1.0-it/range).coerceIn(0.0,1.0).toFloat()
+    }
+    fun stage(e:TrainEvent?,range:Double):Chime? {
+        val d=remaining(e)?:return null
+        if(d<=0 || e?.approaching!=true || d>range) return null
+        return when {
+            d<=range*.1->Chime.IMMINENT
+            d<=range*.25->Chime.NEAR
+            d<=range*.5->Chime.SOON
+            else->Chime.EARLY
+        }
+    }
+}
 object WarningMachine {
-    fun state(e:TrainEvent?,now:Double,lead:Int):Phase=when {
+    fun state(e:TrainEvent?,now:Double,lead:Double):Phase=when {
         e==null->Phase.IDLE
         e.qualityState==Quality.STALE->Phase.DATA_STALE
         e.qualityState==Quality.AUTHORIZED_OBSERVED && e.measuredPass && e.observedAt!=null->Phase.PASSED_CONFIRMED
-        e.qualityState==Quality.UNKNOWN || e.reason!="" || e.estimatedArrivalTime==null->Phase.UNAVAILABLE
-        e.estimatedArrivalTime<=now->Phase.PASSED_ESTIMATED
-        e.estimatedArrivalTime-now<=lead->Phase.APPROACHING
+        e.qualityState==Quality.UNKNOWN || e.reason!="" || DistanceWarning.remaining(e)==null->Phase.UNAVAILABLE
+        e.remainingDistance!!<=0 && (e.estimatedArrivalTime==null || e.estimatedArrivalTime<=now)->Phase.PASSED_ESTIMATED
+        e.approaching && e.remainingDistance<=lead->Phase.APPROACHING
         else->Phase.EXPECTED
     }
 }
