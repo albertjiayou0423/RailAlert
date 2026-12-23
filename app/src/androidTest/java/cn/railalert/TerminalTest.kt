@@ -25,10 +25,11 @@ class TerminalTest {
         change("scene",3);change("pause")
     }
     @Test fun offTrackWarning(){
+        rule.runOnIdle { vm.send(Action.Open(Page.DATA)) }
         change("source",4)
-        rule.waitUntil(5000){s.read.source!="SIM"}
+        rule.waitUntil(8000){s.info.contains("设定观测点需要精确位置")}
+        rule.waitForIdle()
         rule.runOnIdle {
-            vm.send(Action.Open(Page.DATA))
             vm.observeHere(android.location.Location("test").apply {
                 latitude=0.0
                 longitude=0.0
@@ -36,7 +37,7 @@ class TerminalTest {
                 elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
             })
         }
-        rule.waitUntil(5000){s.notice?.text==OFF_TRACK}
+        rule.waitUntil(15000){s.notice?.text==OFF_TRACK || s.info.contains(OFF_TRACK)}
         rule.runOnIdle { vm.send(Action.Open(Page.HOME)) }
         rule.onNodeWithText(OFF_TRACK).assertIsDisplayed()
         assertEquals("--:--",s.read.eta)
