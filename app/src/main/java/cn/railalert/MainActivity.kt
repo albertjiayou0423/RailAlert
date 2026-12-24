@@ -117,10 +117,10 @@ class MainActivity:ComponentActivity(){
             val flash=remember { Animatable(0f) }
             LaunchedEffect(s.pulse){
                 if(s.pulse>0 && SystemClock.elapsedRealtime()-s.pulse<500){
-                    val ripple=s.value("effect")==6
+                    val ripple=s.value("effect")==2
                     val strength=listOf(.72f,.88f,1f)[s.value("intensity")]
                     pulse.snapTo(if(ripple) 1f else strength)
-                    pulse.animateTo(0f,tween(if(ripple && s.value("reduce")==0) 1600 else Panel.pulseMs,
+                    pulse.animateTo(0f,tween(if(ripple && s.value("reduce")==0) 1450 else Panel.pulseMs,
                         easing=LinearEasing))
                 }
             }

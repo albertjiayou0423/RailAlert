@@ -77,7 +77,7 @@ val pages = mapOf(
     Page.ALERT to listOf(pick("alertMode","预警模式","距离模式|时间模式"),
         pick("lead","距离模式阈值","0.5 km|1 km|3 km|5 km|10 km",3),
         pick("timeLead","时间模式阈值","10 秒|20 秒|30 秒|60 秒|120 秒",2),flag("visual","视觉提示"),
-        pick("effect","提示模式","边框|柔光脉冲|局部闪烁|四角标记|顶部闪光|方向灯|底部波纹",1),flag("switch","切换反馈"),flag("passed","预计经过提示",true),
+        pick("effect","视觉样式","工业边框|全屏辉光|底部涌动",1),flag("switch","切换反馈"),flag("passed","预计经过提示",true),
         pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒"),
         pick("alertScope","提醒范围","全部候选|当前车次"),
         flag("stage60","第一阶段提示"),flag("stage30","第二阶段提示",false),

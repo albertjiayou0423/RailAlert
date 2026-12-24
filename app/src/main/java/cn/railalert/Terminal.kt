@@ -145,53 +145,57 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
 
         drawRect(P.rule,style=Stroke(1f))
         if(pulse>0){
-            val strength=if(s.value("reduce")==1) .65f else if(s.value("effect")==6)
-                listOf(.72f,.88f,1f)[s.value("intensity")] else pulse
-            val c=accent.copy(alpha=strength)
-            val stroke=5*base
+            val reduced=s.value("reduce")==1
+            val intensity=listOf(.72f,.88f,1f)[s.value("intensity")]
+            val strength=if(reduced) intensity else pulse.coerceIn(0f,1f)
+            val hot=if(warning) Color(0xffff392d) else Color(0xffffb21b)
+            val outline=hot.copy(alpha=(.78f*strength).coerceIn(0f,1f))
+            val stroke=if(reduced) 7f*base else 5.5f*base
             val sw=size.width
             val sh=size.height
             when(s.value("effect")){
-                0->drawRect(c,style=Stroke(stroke))
-                1->drawRect(accent.copy(alpha=strength*.12f))
-                2->drawRect(c,size=androidx.compose.ui.geometry.Size(left*x,head*y),style=Stroke(stroke))
-                3->{
-                    val len=24*base
+                0->{
+                    drawRect(outline,style=Stroke(stroke))
+                    val inset=stroke*1.65f
+                    drawRect(hot.copy(alpha=.22f*strength),
+                        topLeft=Offset(inset,inset),size=Size(sw-2*inset,sh-2*inset),
+                        style=Stroke(1.5f*base))
+                    val marker=34f*base
                     for(cx in listOf(0f,sw)) for(cy in listOf(0f,sh)){
-                        drawLine(c,androidx.compose.ui.geometry.Offset(cx,cy),
-                            androidx.compose.ui.geometry.Offset(if(cx==0f) len else sw-len,cy),stroke)
-                        drawLine(c,androidx.compose.ui.geometry.Offset(cx,cy),
-                            androidx.compose.ui.geometry.Offset(cx,if(cy==0f) len else sh-len),stroke)
+                        drawLine(outline,Offset(cx,cy),Offset(if(cx==0f) marker else sw-marker,cy),stroke)
+                        drawLine(outline,Offset(cx,cy),Offset(cx,if(cy==0f) marker else sh-marker),stroke)
                     }
                 }
-                4->drawRect(c,size=androidx.compose.ui.geometry.Size(sw,6*base))
-                5->drawRect(c,topLeft=androidx.compose.ui.geometry.Offset((w-120)*x,273*y),
-                    size=androidx.compose.ui.geometry.Size(102*x,49*y),style=Stroke(stroke))
-                6->{
-                    val reduced=s.value("reduce")==1
-                    val t=if(reduced) .65f else (1f-pulse).coerceIn(0f,1f)
-                    val fade=if(reduced) .7f else (1f-t).pow(.65f)
-                    val opacity=strength*fade
-                    val glow=if(warning) Color(0xffff583b) else Color(0xffffbf37)
-                    val hot=Color(0xffffedb5)
-                    val rise=sh*(.12f+.83f*t)
-                    val top=sh-rise
+                1->{
+                    drawRect(hot.copy(alpha=.25f*strength))
+                    drawRect(hot.copy(alpha=.94f*strength),style=Stroke(stroke))
                     drawRect(Brush.verticalGradient(
-                        listOf(glow.copy(alpha=0f),glow.copy(alpha=.34f*opacity),
-                            hot.copy(alpha=.64f*opacity),glow.copy(alpha=.48f*opacity)),
+                        listOf(hot.copy(alpha=.30f*strength),hot.copy(alpha=.04f*strength),Color.Transparent),
+                        startY=0f,endY=sh*.62f),size=Size(sw,sh*.62f))
+                }
+                2->{
+                    val t=if(reduced) .62f else (1f-pulse).coerceIn(0f,1f)
+                    val rise=sh*(.22f+.76f*t)
+                    val top=sh-rise
+                    val glow=hot
+                    drawRect(Brush.verticalGradient(
+                        listOf(Color.Transparent,glow.copy(alpha=.12f*strength),
+                            glow.copy(alpha=.34f*strength),glow.copy(alpha=.48f*strength)),
                         startY=top,endY=sh),topLeft=Offset(0f,top),size=Size(sw,rise))
-                    for(layer in 0..2){
-                        val y=top+rise*(.09f+layer*.25f)
+                    repeat(3){layer->
+                        val y=top+rise*(.16f+layer*.24f)
                         val wave=Path().apply {
                             moveTo(0f,y)
                             for(i in 0..64){
                                 val xx=sw*i/64f
-                                val yy=y+sin(i/64f*PI.toFloat()*3+ t*5+layer)*sh*.018f
+                                val yy=y+sin(i/64f*PI.toFloat()*2.5f+t*4.5f+layer*.62f)*sh*.014f
                                 lineTo(xx,yy)
                             }
                         }
-                        drawPath(wave,hot.copy(alpha=opacity*(.58f-layer*.12f)),style=Stroke((3-layer*.6f)*base))
+                        drawPath(wave,Color(0xffffefc7).copy(alpha=(.82f-layer*.14f)*strength),
+                            style=Stroke((3.4f-layer*.55f)*base))
                     }
+                    drawRect(outline,style=Stroke(stroke))
                 }
             }
         }

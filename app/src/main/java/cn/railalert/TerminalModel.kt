@@ -204,6 +204,9 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             settingsStatus=if(readFailed) "读取设置失败，当前使用默认值" else "已读取本地设置"
             templateKeys.forEach { k->data[stringPreferencesKey("voice_"+k)]?.let { templates[k]=it } }
             fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf { it in f.options.indices }?.let { prefs[k]=it } }
+            data[intPreferencesKey("effect")]?.takeIf { it in 3..6 }?.let {
+                prefs["effect"]=if(it==6) 2 else 0
+            }
             if(data[booleanPreferencesKey("pointModeReady")]!=true && setting("source")==3) prefs["source"]=4
             stationCode=data[stationKey]?:"VNP"
             loadBoard()
