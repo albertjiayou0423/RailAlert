@@ -42,35 +42,35 @@ val transport = listOf(cmd("start","开始回放"),cmd("pause","暂停 / 恢复"
     pick("rate","模拟倍速","0.5×|1×|2×|5×|10×",1),flag("loop","循环播放"))
 val soundChoices="关闭|接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音"
 val pages = mapOf(
-    Page.DISPLAY to listOf(pick("orientation","屏幕方向","横屏|竖屏|自动"),pick("font","终端字号","小|标准|大",1),
-        pick("theme","显示模式","标准|日间|夜间"),
+    Page.DISPLAY to listOf(pick("orientation","屏幕方向","横屏|竖屏|自动",0),pick("font","终端字号","小|标准|大",0),
+        pick("theme","显示模式","标准|日间|夜间",0),
         pick("brightness","应用亮度","跟随系统|40%|60%|80%|100%"),flag("awake","保持亮屏",false),
-        pick("intensity","视觉强度","明显|强|极强",1),flag("reduce","减少动态效果",false)),
+        pick("intensity","视觉强度","明显|强|极强",2),flag("reduce","减少动态效果",false)),
     Page.INPUT to listOf(flag("keys","音量键切车"),flag("swipe","左右滑动"),flag("detail","长按车次详情"),
         flag("quick","长按快捷控制"),pick("follow","跟踪方式","AUTO|MANUAL"),
-        pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒")),
+        pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒",1)),
     Page.AUDIO to listOf(flag("tone","提示音"),cmd("soundPage","分阶段提示音"),
-        Field("level","应用内音量",(0..10).map { "${it*10}%" },5),
-        flag("voice","中文语音",false),cmd("words","播报内容"),pick("frequency","语音播报","仅接近|状态变化|含定时提醒"),cmd("play","试听")),
-    Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","单次|双次|三次|渐强|长短|长振"),
-        pick("buzzDuration","单次振动时长","50 ms|100 ms|200 ms|400 ms|800 ms",1),
-        pick("buzzGap","振动间隔","50 ms|100 ms|200 ms|400 ms|800 ms",2),
-        pick("buzzStrength","振动强度","明显|强|极强",1),cmd("buzz","测试振动")),
+        Field("level","应用内音量",(0..10).map { "${it*10}%" },4),
+        flag("voice","中文语音",true),cmd("words","播报内容"),pick("frequency","语音播报","仅接近|状态变化|含定时提醒",1),cmd("play","试听")),
+    Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","单次|双次|三次|渐强|长短|长振",4),
+        pick("buzzDuration","单次振动时长","50 ms|100 ms|200 ms|400 ms|800 ms",2),
+        pick("buzzGap","振动间隔","50 ms|100 ms|200 ms|400 ms|800 ms",0),
+        pick("buzzStrength","振动强度","明显|强|极强",2),cmd("buzz","测试振动")),
     Page.SOUNDS to listOf(pick("sound60","进入预警距离",soundChoices,2),pick("sound30","剩余 50% 提示音",soundChoices,3),
         pick("sound15","剩余 25% 提示音",soundChoices,4),pick("sound5","剩余 10% 提示音",soundChoices,5),
         pick("soundPass","经过提示音",soundChoices,6),pick("soundFault","异常提示音",soundChoices,7),
         pick("previewSound","试听音色","接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音"),cmd("playAlert","试听提示音")),
-    Page.ALERT to listOf(pick("lead","提前预警距离","0.5 km|1 km|3 km|5 km|10 km",2),flag("visual","视觉提示"),
-        pick("effect","提示模式","边框|柔光脉冲|局部闪烁|四角标记|顶部闪光|方向灯|底部波纹",6),flag("switch","切换反馈"),flag("passed","预计经过提示",false),
+    Page.ALERT to listOf(pick("lead","提前预警距离","0.5 km|1 km|3 km|5 km|10 km",3),flag("visual","视觉提示"),
+        pick("effect","提示模式","边框|柔光脉冲|局部闪烁|四角标记|顶部闪光|方向灯|底部波纹",1),flag("switch","切换反馈"),flag("passed","预计经过提示",true),
         pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒"),
         pick("alertScope","提醒范围","全部候选|当前车次"),
-        flag("stage60","进入预警距离提示"),flag("stage30","剩余 50% 提示"),
-        flag("stage15","剩余 25% 提示"),flag("stage5","剩余 10% 提示"),
+        flag("stage60","进入预警距离提示"),flag("stage30","剩余 50% 提示",false),
+        flag("stage15","剩余 25% 提示",false),flag("stage5","剩余 10% 提示",false),
         flag("faultAlert","数据异常提醒"),
         ),
     Page.WORDS to
-        listOf("60","30","15","5","Pass","Fault","Approach").map { flag("voiceRule"+it,"语音",it!="Pass") },
-    Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权文件同步|车站推算|定位观测",4),
+        listOf("60","30","15","5","Pass","Fault","Approach").map { flag("voiceRule"+it,"语音",it in listOf("60","Approach")) },
+    Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权文件同步|车站推算|定位观测",3),
         pick("feedMode","推算数据模式","混合模式|余票网直连|仅图定"),
         flag("online","自动更新正晚点"),pick("refreshRate","刷新间隔","5 分钟|10 分钟|15 分钟"),
         flag("showModel","显示车型",true),cmd("point","重新定位观测点"),
@@ -114,7 +114,7 @@ fun templateLabel(key:String)=when(key){
 }
 fun defaultTemplate(key:String)=when(key){
     "Pass"->"{车次}{方向}，列车预计已经过"
-    "Fault"->"{车次}，数据已过期，无法继续估算"
+    "Fault"->"{车次}，推算错误"
     "Approach"->"{车次}{方向}，列车接近"
     else->"{车次}{方向}，列车接近，请注意"
 }
