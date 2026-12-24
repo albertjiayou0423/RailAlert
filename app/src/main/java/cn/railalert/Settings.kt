@@ -53,7 +53,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                     Header(s,wide,send)
                     if(page==Page.QUICK) Quick(s,wide,send)
                     else Row(Modifier.weight(1f)) {
-                        val selected=if(wide && page==Page.MENU) Page.DISPLAY else page
+                        val selected=if(wide && page==Page.MENU) Page.ALERT else page
                         if(wide || page==Page.MENU) {
                             Column(Modifier.fillMaxWidth(if(wide) .24f else 1f).fillMaxHeight()
                                 .background(surface).verticalScroll(rememberScrollState())) {
@@ -63,8 +63,12 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                         .clickable { send(Action.Open(item)) }.heightIn(min=P.control),
                                         verticalAlignment=Alignment.CenterVertically) {
                                         Box(Modifier.size(3.dp,24.dp).background(if(on) P.cyan else Color.Transparent))
-                                        Text(item.title,Modifier.padding(horizontal=16.dp),color=if(on) P.cyan else P.white,
-                                            fontSize=P.label,fontWeight=if(on) P.strong else null)
+                                        Column(Modifier.weight(1f).padding(horizontal=12.dp,vertical=8.dp)) {
+                                            Text(item.title,color=if(on) P.cyan else P.white,
+                                                fontSize=P.label,fontWeight=if(on) P.strong else null)
+                                            Text(categoryDescriptions[item].orEmpty(),color=quiet,fontSize=12.sp,
+                                                maxLines=1,overflow=TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                             }
@@ -122,7 +126,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                 }
             }
             if(s.dialog) AlertDialog(onDismissRequest={send(Action.Back)},shape=RectangleShape,
-                title={Text("恢复默认设置？")},text={Text("重置参数并恢复定位观测，保留导入文件。")},
+                title={Text("恢复默认设置？")},text={Text("恢复当前默认偏好和 VNP 车站推算模式。已导入的文件会保留。")},
                 confirmButton={TextButton({send(Action.Change("confirm"))}){Text("确认恢复")}},
                 dismissButton={TextButton({send(Action.Back)}){Text("取消")}})
         }
@@ -152,7 +156,7 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
                 }
             }
         }
-        Text(if(s.page in subpages) "返回声音" else if(!wide && s.page in categories)"返回" else "返回终端",
+        Text(if(s.page in subpages) "返回声音" else if(!wide && s.page in categories)"返回设置" else "返回终端",
             Modifier.clickable { send(Action.Back) }.padding(vertical=12.dp),color=P.cyan,fontSize=P.label)
     }
     HorizontalDivider(color=hair)

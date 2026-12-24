@@ -28,10 +28,24 @@ val examples = Phase.entries.map {
 
 enum class Page(val title:String) {
     HOME("终端"), DETAIL("车次详情"), QUICK("快捷控制"), MENU("设置中心"),
-    WORDS("播报内容"), SOUNDS("分阶段提示音"), DISPLAY("显示"), INPUT("操作"), AUDIO("声音"), HAPTIC("振动"), ALERT("提醒"),
-    DATA("观测与数据"), SIM("模拟控制"), DEVICE("设备"), SYSTEM("系统"), DEBUG("运行诊断")
+    WORDS("播报内容"), SOUNDS("分阶段提示音"), ALERT("预警"), DATA("列车与观测点"),
+    DISPLAY("显示"), AUDIO("声音与播报"), HAPTIC("振动"), INPUT("操作"),
+    SIM("模拟回放"), DEVICE("设备工具"), SYSTEM("系统"), DEBUG("诊断")
 }
-val categories=listOf(Page.DISPLAY,Page.DATA,Page.ALERT,Page.AUDIO,Page.HAPTIC,Page.INPUT,Page.SIM,Page.DEVICE,Page.DEBUG,Page.SYSTEM)
+val categories=listOf(Page.ALERT,Page.DATA,Page.DISPLAY,Page.AUDIO,Page.HAPTIC,
+    Page.INPUT,Page.SIM,Page.DEVICE,Page.SYSTEM,Page.DEBUG)
+val categoryDescriptions=mapOf(
+    Page.ALERT to "模式、触发阈值与提醒方式",
+    Page.DATA to "数据来源、观测点、车站与联网修正",
+    Page.DISPLAY to "屏幕方向、字号、亮度与视觉反馈",
+    Page.AUDIO to "提示音、语音播报和自定义文案",
+    Page.HAPTIC to "振动节奏、时长和强度",
+    Page.INPUT to "手势、车次跟踪和快捷操作",
+    Page.SIM to "场景、回放速度、暂停与循环",
+    Page.DEVICE to "定位与实验传感器",
+    Page.SYSTEM to "偏好状态、清理和恢复默认",
+    Page.DEBUG to "注入事件与运行日志"
+)
 val subpages=setOf(Page.SOUNDS,Page.WORDS)
 val scenes = listOf("单车接近","上下行交替","双线同时","三线重叠","手动切车","停车重启","列车晚点","数据中断","定位失效")
 data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0)
