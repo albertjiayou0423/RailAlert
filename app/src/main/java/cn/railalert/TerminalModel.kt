@@ -435,6 +435,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     } else {
                         prefs[k]=action.index
                         when(k){
+                            "alertMode","lead","timeLead"->audioStages.clear()
                             "follow"->{selector.manual=enabled(k);manualSince=SystemClock.elapsedRealtime()}
                             "rate"->clock.rate=listOf(.5,1.0,2.0,5.0,10.0)[action.index]
                             "scene","source"->{
@@ -550,8 +551,10 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val timeout=listOf(0,15,30,60)[setting("return")]
         if(selector.manual && timeout>0 && wall-manualSince>=timeout*1000) selector.manual=false
         val event=selector.select(events,now)
-        val lead=DistanceWarning.range(setting("lead"))
-        val phase=if(issue!="") Phase.UNAVAILABLE else WarningMachine.state(event,now,lead)
+        val warningMode=if(setting("alertMode")==1) WarningMode.TIME else WarningMode.DISTANCE
+        val distanceLead=DistanceWarning.range(setting("lead"))
+        val timeLead=listOf(10,20,30,60,120)[setting("timeLead")].toDouble()
+        val phase=if(issue!="") Phase.UNAVAILABLE else WarningMachine.state(event,now,warningMode,distanceLead,timeLead)
         val index=events.indexOf(event)
         val mode=if(selector.manual && index>=0) "MANUAL ${index+1}/${events.size}" else "AUTO"
         val valid=phase !in listOf(Phase.UNAVAILABLE,Phase.DATA_STALE,Phase.IDLE)
@@ -605,16 +608,22 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             adjustment=if(sim()) "${clock.rate} ×" else adjustment,
             candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",
             atStation=national && event?.atPoint==false,dataNote=note,
-            distanceBar=if(valid) DistanceWarning.progress(event,lead) else null,
+            warningBar=if(valid) when(warningMode){
+                WarningMode.DISTANCE->DistanceWarning.progress(event,distanceLead)
+                WarningMode.TIME->DistanceWarning.timeProgress(event,now,timeLead)
+            } else null,
             window=if(valid) event?.arrivalWindow?.let { "${time(it.earliest)}–${time(it.latest)}" }.orEmpty() else "")
         val interval=listOf(0,15,30,60)[setting("repeat")]
         var sounded=false
         audioStages.keys.retainAll(events.map { it.eventId }.toSet())
         for(e in events.sortedByDescending { it==event }) {
             if(setting("alertScope")==1 && e!=event) continue
-            val p=WarningMachine.state(e,now,lead)
+            val p=WarningMachine.state(e,now,warningMode,distanceLead,timeLead)
             val stage=if(p==Phase.EXPECTED || p==Phase.APPROACHING)
-                DistanceWarning.stage(e,lead) else null
+                when(warningMode){
+                    WarningMode.DISTANCE->DistanceWarning.stage(e,distanceLead)
+                    WarningMode.TIME->DistanceWarning.timeStage(e,now)
+                } else null
             val stageEnabled=when(stage){
                 Chime.EARLY->enabled("stage60")
                 Chime.SOON->enabled("stage30")

@@ -160,6 +160,14 @@ object DistanceWarning {
     fun progress(e:TrainEvent?,range:Double):Float? = remaining(e)?.let {
         (1.0-it/range).coerceIn(0.0,1.0).toFloat()
     }
+    fun timeProgress(e:TrainEvent?,now:Double,lead:Double):Float? = e?.estimatedArrivalTime?.takeIf {
+        it.isFinite() && e.qualityState !in setOf(Quality.STALE,Quality.UNKNOWN) && e.reason.isEmpty() && lead>0
+    }?.let { (1.0-(it-now)/lead).coerceIn(0.0,1.0).toFloat() }
+    fun timeStage(e:TrainEvent?,now:Double):Chime? {
+        val eta=e?.estimatedArrivalTime ?: return null
+        if(!eta.isFinite() || e.qualityState in setOf(Quality.STALE,Quality.UNKNOWN) || e.reason.isNotEmpty() || eta<=now) return null
+        return Chime.countdown(eta-now)
+    }
     fun stage(e:TrainEvent?,range:Double):Chime? {
         val d=remaining(e)?:return null
         if(d<=0 || e?.approaching!=true || d>range) return null
@@ -171,14 +179,22 @@ object DistanceWarning {
         }
     }
 }
+enum class WarningMode { DISTANCE, TIME }
 object WarningMachine {
-    fun state(e:TrainEvent?,now:Double,lead:Double):Phase=when {
+    fun state(e:TrainEvent?,now:Double,leadSeconds:Int):Phase =
+        state(e,now,WarningMode.TIME,DistanceWarning.range(2),leadSeconds.toDouble())
+    fun state(e:TrainEvent?,now:Double,mode:WarningMode,distanceLead:Double,timeLead:Double):Phase=when {
         e==null->Phase.IDLE
         e.qualityState==Quality.STALE->Phase.DATA_STALE
         e.qualityState==Quality.AUTHORIZED_OBSERVED && e.measuredPass && e.observedAt!=null->Phase.PASSED_CONFIRMED
-        e.qualityState==Quality.UNKNOWN || e.reason!="" || DistanceWarning.remaining(e)==null->Phase.UNAVAILABLE
-        e.remainingDistance!!<=0 && (e.estimatedArrivalTime==null || e.estimatedArrivalTime<=now)->Phase.PASSED_ESTIMATED
-        e.approaching && e.remainingDistance<=lead->Phase.APPROACHING
+        e.qualityState==Quality.UNKNOWN || e.reason!=""->Phase.UNAVAILABLE
+        mode==WarningMode.DISTANCE && DistanceWarning.remaining(e)==null->Phase.UNAVAILABLE
+        mode==WarningMode.TIME && (e.estimatedArrivalTime==null || !e.estimatedArrivalTime.isFinite())->Phase.UNAVAILABLE
+        mode==WarningMode.DISTANCE && e.remainingDistance!!<=0 &&
+            (e.estimatedArrivalTime==null || e.estimatedArrivalTime<=now)->Phase.PASSED_ESTIMATED
+        mode==WarningMode.TIME && e.estimatedArrivalTime!!<=now->Phase.PASSED_ESTIMATED
+        mode==WarningMode.DISTANCE && e.approaching && e.remainingDistance!!<=distanceLead->Phase.APPROACHING
+        mode==WarningMode.TIME && e.estimatedArrivalTime!!-now<=timeLead->Phase.APPROACHING
         else->Phase.EXPECTED
     }
 }
