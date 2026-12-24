@@ -163,10 +163,17 @@ object DistanceWarning {
     fun timeProgress(e:TrainEvent?,now:Double,lead:Double):Float? = e?.estimatedArrivalTime?.takeIf {
         it.isFinite() && e.qualityState !in setOf(Quality.STALE,Quality.UNKNOWN) && e.reason.isEmpty() && lead>0
     }?.let { (1.0-(it-now)/lead).coerceIn(0.0,1.0).toFloat() }
-    fun timeStage(e:TrainEvent?,now:Double):Chime? {
+    fun timeStage(e:TrainEvent?,now:Double,lead:Double):Chime? {
         val eta=e?.estimatedArrivalTime ?: return null
-        if(!eta.isFinite() || e.qualityState in setOf(Quality.STALE,Quality.UNKNOWN) || e.reason.isNotEmpty() || eta<=now) return null
-        return Chime.countdown(eta-now)
+        val remaining=eta-now
+        if(!eta.isFinite() || e.qualityState in setOf(Quality.STALE,Quality.UNKNOWN) ||
+            e.reason.isNotEmpty() || remaining<=0 || remaining>lead) return null
+        return when {
+            remaining<=lead*.1 -> Chime.IMMINENT
+            remaining<=lead*.25 -> Chime.NEAR
+            remaining<=lead*.5 -> Chime.SOON
+            else -> Chime.EARLY
+        }
     }
     fun stage(e:TrainEvent?,range:Double):Chime? {
         val d=remaining(e)?:return null

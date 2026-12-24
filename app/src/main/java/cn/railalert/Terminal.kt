@@ -149,7 +149,9 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
             val intensity=listOf(.72f,.88f,1f)[s.value("intensity")]
             val strength=if(reduced) intensity else pulse.coerceIn(0f,1f)
             val hot=if(warning) Color(0xffff392d) else Color(0xffffb21b)
-            val outline=hot.copy(alpha=(.78f*strength).coerceIn(0f,1f))
+            val borderLevel=s.value("borderBrightness")/100f
+            val glowLevel=s.value("glowBrightness")/100f
+            val outline=hot.copy(alpha=(.9f*strength*borderLevel).coerceIn(0f,1f))
             val stroke=if(reduced) 7f*base else 5.5f*base
             val sw=size.width
             val sh=size.height
@@ -157,7 +159,7 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
                 0->{
                     drawRect(outline,style=Stroke(stroke))
                     val inset=stroke*1.65f
-                    drawRect(hot.copy(alpha=.22f*strength),
+                    drawRect(hot.copy(alpha=.28f*strength*borderLevel),
                         topLeft=Offset(inset,inset),size=Size(sw-2*inset,sh-2*inset),
                         style=Stroke(1.5f*base))
                     val marker=34f*base
@@ -167,10 +169,10 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
                     }
                 }
                 1->{
-                    drawRect(hot.copy(alpha=.25f*strength))
-                    drawRect(hot.copy(alpha=.94f*strength),style=Stroke(stroke))
+                    drawRect(hot.copy(alpha=.34f*strength*glowLevel))
+                    drawRect(outline,style=Stroke(stroke))
                     drawRect(Brush.verticalGradient(
-                        listOf(hot.copy(alpha=.30f*strength),hot.copy(alpha=.04f*strength),Color.Transparent),
+                        listOf(hot.copy(alpha=.42f*strength*glowLevel),hot.copy(alpha=.08f*strength*glowLevel),Color.Transparent),
                         startY=0f,endY=sh*.62f),size=Size(sw,sh*.62f))
                 }
                 2->{
@@ -179,8 +181,8 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
                     val top=sh-rise
                     val glow=hot
                     drawRect(Brush.verticalGradient(
-                        listOf(Color.Transparent,glow.copy(alpha=.12f*strength),
-                            glow.copy(alpha=.34f*strength),glow.copy(alpha=.48f*strength)),
+                        listOf(Color.Transparent,glow.copy(alpha=.16f*strength*glowLevel),
+                            glow.copy(alpha=.40f*strength*glowLevel),glow.copy(alpha=.56f*strength*glowLevel)),
                         startY=top,endY=sh),topLeft=Offset(0f,top),size=Size(sw,rise))
                     repeat(3){layer->
                         val y=top+rise*(.16f+layer*.24f)
@@ -192,7 +194,7 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
                                 lineTo(xx,yy)
                             }
                         }
-                        drawPath(wave,Color(0xffffefc7).copy(alpha=(.82f-layer*.14f)*strength),
+                        drawPath(wave,Color(0xffffefc7).copy(alpha=(.88f-layer*.14f)*strength*glowLevel),
                             style=Stroke((3.4f-layer*.55f)*base))
                     }
                     drawRect(outline,style=Stroke(stroke))

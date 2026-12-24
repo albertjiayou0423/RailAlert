@@ -48,7 +48,8 @@ val categoryDescriptions=mapOf(
 )
 val subpages=setOf(Page.SOUNDS,Page.WORDS)
 val scenes = listOf("单车接近","上下行交替","双线同时","三线重叠","手动切车","停车重启","列车晚点","数据中断","定位失效")
-data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0)
+data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0,
+    val range:IntRange?=null,val suffix:String="")
 private fun flag(key:String,title:String,on:Boolean=true) = Field(key,title,listOf("关","开"),if(on) 1 else 0)
 private fun pick(key:String,title:String,choices:String,i:Int=0)=Field(key,title,choices.split("|"),i)
 private fun cmd(key:String,title:String)=Field(key,title)
@@ -70,22 +71,35 @@ val pages = mapOf(
         pick("buzzDuration","单次振动时长","50 ms|100 ms|200 ms|400 ms|800 ms",2),
         pick("buzzGap","振动间隔","50 ms|100 ms|200 ms|400 ms|800 ms",0),
         pick("buzzStrength","振动强度","明显|强|极强",2),cmd("buzz","测试振动")),
-    Page.SOUNDS to listOf(pick("sound60","第一阶段提示音",soundChoices,2),pick("sound30","第二阶段提示音",soundChoices,3),
-        pick("sound15","第三阶段提示音",soundChoices,4),pick("sound5","第四阶段提示音",soundChoices,5),
+    Page.SOUNDS to listOf(
+        pick("sound60","距离模式 · 第一阶段",soundChoices,2),pick("sound30","距离模式 · 第二阶段",soundChoices,3),
+        pick("sound15","距离模式 · 第三阶段",soundChoices,4),pick("sound5","距离模式 · 第四阶段",soundChoices,5),
+        pick("timeSound60","时间模式 · 进入预警范围",soundChoices,2),pick("timeSound30","时间模式 · 剩余 50%",soundChoices,3),
+        pick("timeSound15","时间模式 · 剩余 25%",soundChoices,4),pick("timeSound5","时间模式 · 剩余 10%",soundChoices,5),
         pick("soundPass","经过提示音",soundChoices,6),pick("soundFault","异常提示音",soundChoices,7),
         pick("previewSound","试听音色","接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音"),cmd("playAlert","试听提示音")),
     Page.ALERT to listOf(pick("alertMode","预警模式","距离模式|时间模式"),
         pick("lead","距离模式阈值","0.5 km|1 km|3 km|5 km|10 km",3),
-        pick("timeLead","时间模式阈值","10 秒|20 秒|30 秒|60 秒|120 秒",2),flag("visual","视觉提示"),
-        pick("effect","视觉样式","工业边框|全屏辉光|底部涌动",1),flag("switch","切换反馈"),flag("passed","预计经过提示",true),
+        pick("timeLead","时间模式阈值","10 秒|20 秒|30 秒|60 秒|120 秒",2),
+        flag("visual","视觉提醒"),pick("effect","视觉样式","工业边框|全屏辉光|底部涌动",1),
+        Field("borderBrightness","边框亮度",initial=92,range=10..100,suffix="%"),
+        Field("glowBrightness","辉光亮度",initial=84,range=10..100,suffix="%"),
+        Field("waveSpeed","涌动速度",initial=5,range=1..10,suffix="×"),
+        flag("switch","切换反馈"),flag("passed","预计经过提示",true),
         pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒"),
         pick("alertScope","提醒范围","全部候选|当前车次"),
-        flag("stage60","第一阶段提示"),flag("stage30","第二阶段提示",false),
-        flag("stage15","第三阶段提示",false),flag("stage5","第四阶段提示",false),
-        flag("faultAlert","数据异常提醒"),
-        ),
+        flag("stage60","距离模式 · 进入预警范围"),
+        flag("stage30","距离模式 · 剩余 50%",false),
+        flag("stage15","距离模式 · 剩余 25%",false),
+        flag("stage5","距离模式 · 剩余 10%",false),
+        flag("timeStage60","时间模式 · 进入预警范围",true),
+        flag("timeStage30","时间模式 · 剩余 50%",false),
+        flag("timeStage15","时间模式 · 剩余 25%",false),
+        flag("timeStage5","时间模式 · 剩余 10%",false),
+        flag("faultAlert","数据异常提醒")),
     Page.WORDS to
-        listOf("60","30","15","5","Pass","Fault","Approach").map { flag("voiceRule"+it,"语音",it in listOf("60","Approach")) },
+        listOf("60","30","15","5","T60","T30","T15","T5","Pass","Fault","Approach")
+            .map { flag("voiceRule"+it,"语音",it in listOf("60","T60","Approach")) },
     Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权文件同步|车站推算|定位观测",3),
         pick("feedMode","推算数据模式","混合模式|余票网直连|仅图定"),
         flag("online","自动更新正晚点"),pick("refreshRate","刷新间隔","5 分钟|10 分钟|15 分钟"),
@@ -117,21 +131,26 @@ sealed interface Action {
     data object Back:Action
 }
 
-val templateKeys=listOf("60","30","15","5","Pass","Fault","Approach")
+val templateKeys=listOf("60","30","15","5","T60","T30","T15","T5","Pass","Fault","Approach")
 fun templateLabel(key:String)=when(key){
     "Pass"->"预计经过"
     "Fault"->"数据异常"
     "Approach"->"列车接近"
-    "60"->"进入预警距离"
-    "30"->"剩余 50%"
-    "15"->"剩余 25%"
-    "5"->"剩余 10%"
+    "60"->"距离模式 · 进入预警范围"
+    "30"->"距离模式 · 剩余 50%"
+    "15"->"距离模式 · 剩余 25%"
+    "5"->"距离模式 · 剩余 10%"
+    "T60"->"时间模式 · 进入预警范围"
+    "T30"->"时间模式 · 剩余 50%"
+    "T15"->"时间模式 · 剩余 25%"
+    "T5"->"时间模式 · 剩余 10%"
     else->key
 }
 fun defaultTemplate(key:String)=when(key){
     "Pass"->"{车次}{方向}，列车预计已经过"
     "Fault"->"{车次}，推算错误"
     "Approach"->"{车次}{方向}，列车接近"
+    "T60","T30","T15","T5"->"{车次}{方向}，预计通过，请注意"
     else->"{车次}{方向}，列车接近，请注意"
 }
 fun expandTemplate(text:String,number:String,direction:String,seconds:Double):String =

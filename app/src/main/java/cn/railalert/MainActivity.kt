@@ -120,7 +120,8 @@ class MainActivity:ComponentActivity(){
                     val ripple=s.value("effect")==2
                     val strength=listOf(.72f,.88f,1f)[s.value("intensity")]
                     pulse.snapTo(if(ripple) 1f else strength)
-                    pulse.animateTo(0f,tween(if(ripple && s.value("reduce")==0) 1450 else Panel.pulseMs,
+                    val waveDuration=(7250/s.value("waveSpeed").coerceIn(1,10)).coerceIn(500,5000)
+                    pulse.animateTo(0f,tween(if(ripple && s.value("reduce")==0) waveDuration else Panel.pulseMs,
                         easing=LinearEasing))
                 }
             }

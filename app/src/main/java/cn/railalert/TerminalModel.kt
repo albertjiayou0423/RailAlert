@@ -203,7 +203,9 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             }.first()
             settingsStatus=if(readFailed) "读取设置失败，当前使用默认值" else "已读取本地设置"
             templateKeys.forEach { k->data[stringPreferencesKey("voice_"+k)]?.let { templates[k]=it } }
-            fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf { it in f.options.indices }?.let { prefs[k]=it } }
+            fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf {
+                f.range?.contains(it) ?: (it in f.options.indices)
+            }?.let { prefs[k]=it } }
             data[intPreferencesKey("effect")]?.takeIf { it in 3..6 }?.let {
                 prefs["effect"]=if(it==6) 2 else 0
             }
@@ -439,6 +441,9 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                         prefs[k]=action.index
                         when(k){
                             "alertMode","lead","timeLead"->audioStages.clear()
+                            else->if(k.startsWith("stage") || k.startsWith("timeStage")) audioStages.clear()
+                        }
+                        when(k){
                             "follow"->{selector.manual=enabled(k);manualSince=SystemClock.elapsedRealtime()}
                             "rate"->clock.rate=listOf(.5,1.0,2.0,5.0,10.0)[action.index]
                             "scene","source"->{
@@ -510,6 +515,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     }
     private fun soundFor(key:String):Chime? {
         val field=when(key){"60","30","15","5"->"sound"+key
+            "T60","T30","T15","T5"->"timeSound"+key.drop(1)
             "Pass","Fault"->"sound"+key
             else->return Chime.APPROACH}
         val index=setting(field)-1
@@ -625,18 +631,21 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             val stage=if(p==Phase.EXPECTED || p==Phase.APPROACHING)
                 when(warningMode){
                     WarningMode.DISTANCE->DistanceWarning.stage(e,distanceLead)
-                    WarningMode.TIME->DistanceWarning.timeStage(e,now)
+                    WarningMode.TIME->DistanceWarning.timeStage(e,now,timeLead)
                 } else null
             val stageEnabled=when(stage){
-                Chime.EARLY->enabled("stage60")
-                Chime.SOON->enabled("stage30")
-                Chime.NEAR->enabled("stage15")
-                Chime.IMMINENT->enabled("stage5")
+                Chime.EARLY->enabled(if(warningMode==WarningMode.TIME) "timeStage60" else "stage60")
+                Chime.SOON->enabled(if(warningMode==WarningMode.TIME) "timeStage30" else "stage30")
+                Chime.NEAR->enabled(if(warningMode==WarningMode.TIME) "timeStage15" else "stage15")
+                Chime.IMMINENT->enabled(if(warningMode==WarningMode.TIME) "timeStage5" else "stage5")
                 else->false
             }
             val stageChanged=stage!=null && audioStages.getOrPut(e.eventId){mutableSetOf()}.add(stage) && stageEnabled
             val stageKey=when(stage){
-                Chime.EARLY->"60";Chime.SOON->"30";Chime.NEAR->"15";Chime.IMMINENT->"5"
+                Chime.EARLY->if(warningMode==WarningMode.TIME) "T60" else "60"
+                Chime.SOON->if(warningMode==WarningMode.TIME) "T30" else "30"
+                Chime.NEAR->if(warningMode==WarningMode.TIME) "T15" else "15"
+                Chime.IMMINENT->if(warningMode==WarningMode.TIME) "T5" else "5"
                 else->""
             }
             val accepted=ledger.accept(e.eventId,p,now,interval)

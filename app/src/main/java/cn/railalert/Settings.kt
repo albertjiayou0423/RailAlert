@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -35,7 +38,8 @@ private val surface=Color(0xff141718)
 @Composable
 fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float=0f,unlockProgress:Float=0f,send:Send) {
     MaterialTheme(colorScheme=darkColorScheme(primary=P.cyan,background=P.black,surface=surface)) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(P.black).displayCutoutPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(P.black).displayCutoutPadding()
+            .padding(horizontal=10.dp,vertical=8.dp)) {
             val wide=maxWidth>=maxHeight
             val page=s.page
             if(page==Page.HOME || page==Page.DETAIL) {
@@ -78,8 +82,18 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
 
                                 if(selected==Page.DEVICE || selected==Page.HAPTIC || selected==Page.SYSTEM)
                                     Info(s.info)
+                                if(selected==Page.ALERT) AlertModes(s,send)
                                 pages.getValue(selected).filterNot { it.key.startsWith("voiceRule") }.forEach { f->
-                                    if(when(f.key){
+                                    val mode=s.value("alertMode")
+                                    if((selected!=Page.ALERT || when(f.key){
+                                        "alertMode"->false
+                                        "lead","stage60","stage30","stage15","stage5"->mode==0
+                                        "timeLead","timeStage60","timeStage30","timeStage15","timeStage5"->mode==1
+                                        "effect","switch","borderBrightness","glowBrightness","waveSpeed"->s.value("visual")==1
+                                            && (f.key!="glowBrightness" || s.value("effect") in 1..2)
+                                            && (f.key!="waveSpeed" || s.value("effect")==2)
+                                        else->true
+                                    }) && when(f.key){
                                         "point"->s.value("source")==4
                                         "feedMode","showModel"->s.value("source")>=3
                                         "refreshRate"->s.value("source")>=3 && s.value("online")==1
@@ -98,11 +112,13 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                                 "alertMode","lead","timeLead"->"预警触发条件"
                                                 "visual"->"视觉与反馈"
                                                 "repeat"->"提醒范围与频率"
-                                                "stage60"->"预警进度节点"
+                                                "stage60","timeStage60"->"当前模式提醒节点"
+                                                "borderBrightness","glowBrightness","waveSpeed"->"视觉参数"
                                                 "tone"->"铃声与音量"
                                                 "voice"->"语音播报"
                                                 "play"->"音色试听"
-                                                "sound60"->"接近提醒"
+                                                "sound60"->"距离模式音色"
+                                                "timeSound60"->"时间模式音色"
                                                 "soundPass"->"状态变化"
                                                 "previewSound"->"试听"
                                                 "feedMode"->"联网与推算"
@@ -116,6 +132,8 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                             if(f.key=="source" && s.value("source") in 2..3) StationPicker(s,send)
                                         }
                                 }
+                                if(selected==Page.ALERT)
+                                    Info(listOf("距离模式只看剩余沿线距离。时间模式只看预计到达时间。两种模式的阶段提醒分别保存。"))
                                 if(selected==Page.WORDS) TemplateEditor(s,send)
                                 if(selected==Page.DATA || selected==Page.DEBUG) Info(s.info)
                                 if(selected==Page.ALERT || selected==Page.SYSTEM || selected==Page.DATA)
@@ -129,6 +147,32 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                 title={Text("恢复默认设置？")},text={Text("恢复当前默认偏好和 VNP 车站推算模式。已导入的文件会保留。")},
                 confirmButton={TextButton({send(Action.Change("confirm"))}){Text("确认恢复")}},
                 dismissButton={TextButton({send(Action.Back)}){Text("取消")}})
+        }
+    }
+}
+
+@Composable
+private fun AlertModes(s:Screen,send:Send) {
+    val distance=fields.getValue("lead").options[s.value("lead")]
+    val timing=fields.getValue("timeLead").options[s.value("timeLead")]
+    Text("选择提醒依据",Modifier.padding(top=12.dp,bottom=8.dp),color=P.cyan,fontSize=P.label)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        listOf(
+            Triple(0,"距离模式","剩余沿线距离 · $distance"),
+            Triple(1,"时间模式","预计到达时间 · 前 $timing")
+        ).forEach { (value,title,summary)->
+            val selected=s.value("alertMode")==value
+            Column(Modifier.weight(1f).heightIn(min=86.dp)
+                .background(if(selected) active else surface,RectangleShape)
+                .border(if(selected) 2.dp else 1.dp,if(selected) P.cyan else hair,RectangleShape)
+                .clickable { send(Action.Change("alertMode",value)) }
+                .padding(horizontal=12.dp,vertical=10.dp)) {
+                Text(if(selected) "● $title" else title,color=if(selected) P.cyan else P.white,
+                    fontSize=16.sp,fontWeight=FontWeight.Bold)
+                Text(summary,Modifier.padding(top=5.dp),color=quiet,fontSize=12.sp,
+                    maxLines=2,overflow=TextOverflow.Ellipsis)
+                if(selected) Text("当前使用",Modifier.padding(top=4.dp),color=P.green,fontSize=11.sp)
+            }
         }
     }
 }
@@ -273,17 +317,22 @@ private fun Chevron(expanded:Boolean?=null) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
-    val i=if(f.options.isEmpty()) 0 else s.value(f.key)
+    val i=f.range?.let { s.value(f.key).coerceIn(it) }
+        ?:if(f.options.isEmpty()) 0 else s.value(f.key)
     val binary=f.options==listOf("关","开")
     var expanded by remember(f.key) { mutableStateOf(false) }
+    var numericDraft by remember(f.key) { mutableStateOf(i.toString()) }
+    var numericEditing by remember(f.key) { mutableStateOf(false) }
+    var numericError by remember(f.key) { mutableStateOf(false) }
+    LaunchedEffect(i) { if(!numericEditing) numericDraft=i.toString() }
     val title=when(f.key){
         "pause"->if(s.read.paused)"恢复模拟" else "暂停模拟"
         else->f.title
     }
     fun choose(j:Int){ expanded=false;send(Action.Change(f.key,j)) }
-    val tap=when(f.key){
-        "play","level"->Modifier
-            else->Modifier.semantics {
+    val tap=when {
+        f.key=="play" || f.key=="level" || f.range!=null->Modifier
+        else->Modifier.semantics {
                 if(binary) {
                     role=Role.Switch
                     toggleableState=if(i==1) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off
@@ -298,7 +347,7 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
     }
     Row(Modifier.fillMaxWidth().then(tap).heightIn(min=if(quick) 62.dp else 52.dp),
         verticalAlignment=Alignment.CenterVertically) {
-        val command=f.options.isEmpty() && f.key!="play"
+        val command=f.options.isEmpty() && f.key!="play" && f.range==null
         Text(title,Modifier.weight(1f),color=when {
             f.key in listOf("defaults","clear","erase")->P.amber
             command->P.cyan
@@ -314,6 +363,39 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
                         color=P.cyan,fontSize=15.sp)
                 }
                 }
+                }
+            }
+            f.range!=null->{
+                val limits=requireNotNull(f.range)
+                Column(Modifier.weight(1.7f).padding(vertical=7.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Slider(value=i.toFloat(),onValueChange={
+                            numericEditing=false
+                            numericDraft=it.roundToInt().toString()
+                            choose(it.roundToInt().coerceIn(limits))
+                        },modifier=Modifier.weight(1f),valueRange=limits.first.toFloat()..limits.last.toFloat(),
+                            steps=(limits.last-limits.first-1).coerceAtLeast(0),
+                            thumb={ Box(Modifier.size(6.dp,22.dp).background(P.white,RectangleShape)) })
+                        BasicTextField(value=numericDraft,onValueChange={
+                            numericDraft=it.filter { ch->ch.isDigit() }.take(3)
+                            numericEditing=true
+                            numericError=false
+                        },modifier=Modifier.width(38.dp).background(surface).padding(4.dp),
+                            singleLine=true,textStyle=TextStyle(color=P.white,fontFamily=P.number,fontSize=14.sp),
+                            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number,imeAction=ImeAction.Done),
+                            keyboardActions=androidx.compose.foundation.text.KeyboardActions(onDone={
+                                val n=numericDraft.toIntOrNull()
+                                if(n!=null && n in limits){numericEditing=false;choose(n)} else numericError=true
+                            }))
+                        Text(f.suffix,color=quiet,fontSize=13.sp)
+                        Text("设定",Modifier.clickable {
+                            val n=numericDraft.toIntOrNull()
+                            if(n!=null && n in limits){numericEditing=false;choose(n)} else numericError=true
+                        }.padding(start=8.dp),color=P.cyan,fontSize=13.sp)
+                    }
+                    Text(if(numericError) "请输入 ${limits.first}–${limits.last}${f.suffix}"
+                        else "范围 ${limits.first}–${limits.last}${f.suffix}",
+                        color=if(numericError) P.amber else quiet,fontSize=11.sp)
                 }
             }
             f.key=="level"->{
