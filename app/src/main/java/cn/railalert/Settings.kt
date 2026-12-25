@@ -61,17 +61,23 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                         if(wide || page==Page.MENU) {
                             Column(Modifier.fillMaxWidth(if(wide) .24f else 1f).fillMaxHeight()
                                 .background(surface).verticalScroll(rememberScrollState())) {
-                                categories.forEach { item->
-                                    val on=item==selected || item==Page.AUDIO && selected in subpages
-                                    Row(Modifier.fillMaxWidth().background(if(on) active else surface)
-                                        .clickable { send(Action.Open(item)) }.heightIn(min=P.control),
-                                        verticalAlignment=Alignment.CenterVertically) {
-                                        Box(Modifier.size(3.dp,24.dp).background(if(on) P.cyan else Color.Transparent))
-                                        Column(Modifier.weight(1f).padding(horizontal=12.dp,vertical=8.dp)) {
-                                            Text(item.title,color=if(on) P.cyan else P.white,
-                                                fontSize=P.label,fontWeight=if(on) P.strong else null)
-                                            Text(categoryDescriptions[item].orEmpty(),color=quiet,fontSize=12.sp,
-                                                maxLines=1,overflow=TextOverflow.Ellipsis)
+                                settingGroups.forEach { group->
+                                    Text(group.title,Modifier.padding(start=14.dp,end=10.dp,top=14.dp,bottom=2.dp),
+                                        color=P.cyan,fontSize=14.sp,fontWeight=FontWeight.Bold)
+                                    Text(group.description,Modifier.padding(horizontal=14.dp,vertical=2.dp),
+                                        color=quiet,fontSize=11.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    group.pages.forEach { item->
+                                        val on=item==selected || item==Page.AUDIO && selected in subpages
+                                        Row(Modifier.fillMaxWidth().background(if(on) active else surface)
+                                            .clickable { send(Action.Open(item)) }.heightIn(min=P.control),
+                                            verticalAlignment=Alignment.CenterVertically) {
+                                            Box(Modifier.size(3.dp,24.dp).background(if(on) P.cyan else Color.Transparent))
+                                            Column(Modifier.weight(1f).padding(horizontal=12.dp,vertical=8.dp)) {
+                                                Text(item.title,color=if(on) P.cyan else P.white,
+                                                    fontSize=P.label,fontWeight=if(on) P.strong else null)
+                                                Text(categoryDescriptions[item].orEmpty(),color=quiet,fontSize=12.sp,
+                                                    maxLines=1,overflow=TextOverflow.Ellipsis)
+                                            }
                                         }
                                     }
                                 }
@@ -80,8 +86,9 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                         if(wide || page!=Page.MENU) key(selected) {
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)) {
 
-                                if(selected==Page.DEVICE || selected==Page.HAPTIC || selected==Page.SYSTEM)
+                                if(selected in setOf(Page.DEVICE,Page.HAPTIC,Page.SYSTEM,Page.DATA,Page.DEBUG))
                                     Info(s.info)
+                                var lastSection by remember(selected) { mutableStateOf<String?>(null) }
                                 if(selected==Page.ALERT) AlertModes(s,send)
                                 pages.getValue(selected).filterNot { it.key.startsWith("voiceRule") }.forEach { f->
                                     val mode=s.value("alertMode")
@@ -105,29 +112,36 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                         else->true
                                     })
                                         {
-                                            val section=when(f.key){
-                                                "orientation"->"屏幕"
-                                                "theme"->"亮度与外观"
-                                                "intensity"->"提醒效果"
-                                                "alertMode","lead","timeLead"->"预警触发条件"
-                                                "visual"->"视觉与反馈"
-                                                "repeat"->"提醒范围与频率"
-                                                "stage60","timeStage60"->"当前模式提醒节点"
-                                                "borderBrightness","glowBrightness","waveSpeed"->"视觉参数"
-                                                "tone"->"铃声与音量"
-                                                "voice"->"语音播报"
-                                                "play"->"音色试听"
-                                                "sound60"->"距离模式音色"
-                                                "timeSound60"->"时间模式音色"
-                                                "soundPass"->"状态变化"
-                                                "previewSound"->"试听"
-                                                "feedMode"->"联网与推算"
-                                                "import"->"本地文件"
-                                                "follow"->"车次跟踪"
-                                                "buzzDuration"->"振动参数"
+                                            val section=when {
+                                                f.key in listOf("alertMode","lead","timeLead")->"触发方式与阈值"
+                                                f.key.startsWith("stage") || f.key.startsWith("timeStage")->"当前模式阶段提醒"
+                                                f.key in listOf("visual","effect","borderBrightness","glowBrightness","waveSpeed")->"视觉样式与参数"
+                                                f.key in listOf("passed","repeat","alertScope","switch")->"范围与反馈"
+                                                f.key in listOf("source","feedMode")->"数据模式"
+                                                f.key in listOf("point","online","refreshRate","public","watch","retry","unwatch")->"观测点与联网修正"
+                                                f.key=="showModel"->"车型信息"
+                                                f.key in listOf("import","clear")->"本地数据"
+                                                f.key in listOf("orientation","font","theme")->"屏幕布局"
+                                                f.key in listOf("brightness","awake")->"亮度与常亮"
+                                                f.key in listOf("intensity","reduce")->"动态效果"
+                                                f.key in listOf("tone","soundPage","level")->"提示音"
+                                                f.key in listOf("voice","frequency","words")->"语音播报"
+                                                f.key in listOf("previewSound","playAlert")->"试听"
+                                                f.key=="vibrate"->"振动"
+                                                f.key in listOf("pattern","buzzDuration","buzzGap","buzzStrength","buzz")->"振动节奏"
+                                                f.key in listOf("keys","swipe","detail","quick")->"操作方式"
+                                                f.key in listOf("follow","return")->"跟踪车次"
+                                                f.key=="scene"->"演示场景"
+                                                f.key in listOf("start","pause","reset","rate","loop")->"回放控制"
+                                                f.key in listOf("gps","sensors","mic")->"设备工具"
+                                                f.key in listOf("erase","defaults")->"系统维护"
+                                                f.key.startsWith("inject")->"注入模拟事件"
                                                 else->null
                                             }
-                                            if(section!=null) Text(section,Modifier.padding(top=14.dp,bottom=4.dp),color=P.cyan,fontSize=14.sp)
+                                            if(section!=null && section!=lastSection)
+                                                Text(section,Modifier.padding(top=14.dp,bottom=4.dp),
+                                                    color=P.cyan,fontSize=14.sp)
+                                            if(section!=null) lastSection=section
                                             Control(f,s,send)
                                             if(f.key=="source" && s.value("source") in 2..3) StationPicker(s,send)
                                         }
@@ -135,7 +149,6 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                 if(selected==Page.ALERT)
                                     Info(listOf("距离模式只看剩余沿线距离。时间模式只看预计到达时间。两种模式的阶段提醒分别保存。"))
                                 if(selected==Page.WORDS) TemplateEditor(s,send)
-                                if(selected==Page.DATA || selected==Page.DEBUG) Info(s.info)
                                 if(selected==Page.ALERT || selected==Page.SYSTEM || selected==Page.DATA)
                                     Info(listOf("仅供辅助观测，不能据此进入或穿越铁路。"))
                             }

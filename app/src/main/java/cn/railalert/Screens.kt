@@ -32,8 +32,14 @@ enum class Page(val title:String) {
     DISPLAY("显示"), AUDIO("声音与播报"), HAPTIC("振动"), INPUT("操作"),
     SIM("模拟回放"), DEVICE("设备工具"), SYSTEM("系统"), DEBUG("诊断")
 }
-val categories=listOf(Page.ALERT,Page.DATA,Page.DISPLAY,Page.AUDIO,Page.HAPTIC,
-    Page.INPUT,Page.SIM,Page.DEVICE,Page.SYSTEM,Page.DEBUG)
+data class SettingsGroup(val title:String,val description:String,val pages:List<Page>)
+val settingGroups=listOf(
+    SettingsGroup("观测与提醒","先选数据，再配置怎样提醒",listOf(Page.ALERT,Page.DATA)),
+    SettingsGroup("界面与操作","屏幕布局、手势和车次跟踪",listOf(Page.DISPLAY,Page.INPUT)),
+    SettingsGroup("提示方式","分别配置声音、语音和振动",listOf(Page.AUDIO,Page.HAPTIC)),
+    SettingsGroup("模拟与维护","回放、设备工具、系统和诊断",listOf(Page.SIM,Page.DEVICE,Page.SYSTEM,Page.DEBUG))
+)
+val categories=settingGroups.flatMap { it.pages }
 val categoryDescriptions=mapOf(
     Page.ALERT to "模式、触发阈值与提醒方式",
     Page.DATA to "数据来源、观测点、车站与联网修正",
