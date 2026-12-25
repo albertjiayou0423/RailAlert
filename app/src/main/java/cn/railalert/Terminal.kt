@@ -152,7 +152,7 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
             val borderLevel=s.value("borderBrightness")/100f
             val glowLevel=s.value("glowBrightness")/100f
             val outline=hot.copy(alpha=(.9f*strength*borderLevel).coerceIn(0f,1f))
-            val stroke=if(reduced) 7f*base else 5.5f*base
+            val stroke=s.value("borderWidth").coerceIn(5,30)*base
             val sw=size.width
             val sh=size.height
             when(s.value("effect")){
@@ -190,7 +190,7 @@ fun Terminal(s:Screen, modifier:Modifier=Modifier, pulse:Float=0f, feedback:Floa
                             moveTo(0f,y)
                             for(i in 0..64){
                                 val xx=sw*i/64f
-                                val yy=y+sin(i/64f*PI.toFloat()*2.5f+t*4.5f+layer*.62f)*sh*.014f
+                                val yy=y+sin(i/64f*PI.toFloat()*2.5f+t*4.5f+layer*.62f)*s.value("waveHeight").coerceIn(5,30)*base
                                 lineTo(xx,yy)
                             }
                         }

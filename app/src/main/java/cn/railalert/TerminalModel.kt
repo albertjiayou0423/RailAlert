@@ -178,6 +178,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                         app.preferences.edit { p->
                             p.clear()
                             p[booleanPreferencesKey("pointModeReady")]=true
+                            p[booleanPreferencesKey("numericScaleV1")]=true
                             p[stationKey]=snapshot.station
                             snapshot.words.forEach { (k,v)->p[stringPreferencesKey("voice_"+k)]=v }
                             snapshot.values.forEach { (k,v)->p[intPreferencesKey(k)]=v }
@@ -206,6 +207,10 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf {
                 f.range?.contains(it) ?: (it in f.options.indices)
             }?.let { prefs[k]=it } }
+            if(data[booleanPreferencesKey("numericScaleV1")]!=true) {
+                prefs["level"]=((data[intPreferencesKey("level")]?:4).coerceIn(0,10))*10
+                prefs["waveSpeed"]=((data[intPreferencesKey("waveSpeed")]?:5).coerceIn(1,10))*5
+            }
             data[intPreferencesKey("effect")]?.takeIf { it in 3..6 }?.let {
                 prefs["effect"]=if(it==6) 2 else 0
             }

@@ -91,9 +91,9 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                         "alertMode"->false
                                         "lead","stage60","stage30","stage15","stage5"->mode==0
                                         "timeLead","timeStage60","timeStage30","timeStage15","timeStage5"->mode==1
-                                        "effect","switch","borderBrightness","glowBrightness","waveSpeed"->s.value("visual")==1
+                                        "effect","switch","borderBrightness","borderWidth","glowBrightness","waveSpeed","waveHeight"->s.value("visual")==1
                                             && (f.key!="glowBrightness" || s.value("effect") in 1..2)
-                                            && (f.key!="waveSpeed" || s.value("effect")==2)
+                                            && (f.key !in setOf("waveSpeed","waveHeight") || s.value("effect")==2)
                                         else->true
                                     }) && (selected!=Page.ALERT_MORE || when(f.key){
                                         "stage60","stage30","stage15","stage5"->mode==0
@@ -114,7 +114,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                             val section=when {
                                                 f.key in listOf("alertMode","lead","timeLead")->"触发方式与阈值"
                                                 f.key.startsWith("stage") || f.key.startsWith("timeStage")->"当前模式阶段提醒"
-                                                f.key in listOf("visual","effect","borderBrightness","glowBrightness","waveSpeed")->"视觉样式与参数"
+                                                f.key in listOf("visual","effect","borderBrightness","borderWidth","glowBrightness","waveSpeed","waveHeight")->"视觉样式与参数"
                                                 f.key in listOf("passed","repeat","alertScope","switch")->"范围与反馈"
                                                 f.key in listOf("source","feedMode")->"数据模式"
                                                 f.key in listOf("point","online","refreshRate","public","watch","retry","unwatch")->"观测点与联网修正"
@@ -380,14 +380,17 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
             }
             f.range!=null->{
                 val limits=requireNotNull(f.range)
+                val step=f.step.coerceAtLeast(1)
+                fun snap(value:Int)=((value-limits.first+step/2)/step*step+limits.first).coerceIn(limits)
                 Column(Modifier.weight(1.7f).padding(vertical=7.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Slider(value=i.toFloat(),onValueChange={
                             numericEditing=false
-                            numericDraft=it.roundToInt().toString()
-                            choose(it.roundToInt().coerceIn(limits))
+                            val value=snap(it.roundToInt())
+                            numericDraft=value.toString()
+                            choose(value)
                         },modifier=Modifier.weight(1f),valueRange=limits.first.toFloat()..limits.last.toFloat(),
-                            steps=(limits.last-limits.first-1).coerceAtLeast(0),
+                            steps=((limits.last-limits.first)/step-1).coerceAtLeast(0),
                             thumb={ Box(Modifier.size(6.dp,22.dp).background(P.white,RectangleShape)) })
                         BasicTextField(value=numericDraft,onValueChange={
                             numericDraft=it.filter { ch->ch.isDigit() }.take(3)
@@ -398,36 +401,14 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
                             keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number,imeAction=ImeAction.Done),
                             keyboardActions=androidx.compose.foundation.text.KeyboardActions(onDone={
                                 val n=numericDraft.toIntOrNull()
-                                if(n!=null && n in limits){numericEditing=false;choose(n)} else numericError=true
+                                if(n!=null && n in limits && (n-limits.first)%step==0){numericEditing=false;choose(n)} else numericError=true
                             }))
                         Text(f.suffix,color=quiet,fontSize=13.sp)
-                        Text("设定",Modifier.clickable {
-                            val n=numericDraft.toIntOrNull()
-                            if(n!=null && n in limits){numericEditing=false;choose(n)} else numericError=true
-                        }.padding(start=8.dp),color=P.cyan,fontSize=13.sp)
                     }
-                    Text(if(numericError) "请输入 ${limits.first}–${limits.last}${f.suffix}"
-                        else "范围 ${limits.first}–${limits.last}${f.suffix}",
+                    Text(if(numericError) "请输入 ${limits.first}–${limits.last}${f.suffix}，步长 $step"
+                        else "${limits.first}–${limits.last}${f.suffix} · 步长 $step · 自动保存",
                         color=if(numericError) P.amber else quiet,fontSize=11.sp)
                 }
-            }
-            f.key=="level"->{
-                Slider(value=i.toFloat(),onValueChange={ if(it.roundToInt()!=i) choose(it.roundToInt()) },
-                    modifier=Modifier.weight(1.6f).semantics { contentDescription=f.title },
-                    valueRange=0f..10f,steps=9,
-                    thumb={ Box(Modifier.size(5.dp,20.dp).background(P.white,RectangleShape)) },
-                    track={ slider->
-                        Canvas(Modifier.fillMaxWidth().height(10.dp)){
-                            val unit=size.width/10
-                            repeat(10){ n->
-                                drawRect(if(n<slider.value) P.cyan else Color(0xff343b40),
-                                    Offset(n*unit+1.dp.toPx(),0f),
-                                    androidx.compose.ui.geometry.Size((unit-2.dp.toPx()).coerceAtLeast(0f),size.height))
-                            }
-                        }
-                    })
-                Text(f.options[i],Modifier.width(50.dp),color=P.white,fontFamily=P.number,
-                    textAlign=androidx.compose.ui.text.style.TextAlign.End,fontSize=14.sp)
             }
             binary->{
                 val on=i==1

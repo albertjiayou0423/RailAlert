@@ -48,7 +48,7 @@ val subpageParents=mapOf(
 val subpages=subpageParents.keys
 val scenes = listOf("单车接近","上下行交替","双线同时","三线重叠","手动切车","停车重启","列车晚点","数据中断","定位失效")
 data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0,
-    val range:IntRange?=null,val suffix:String="")
+    val range:IntRange?=null,val suffix:String="",val step:Int=1)
 private fun flag(key:String,title:String,on:Boolean=true) = Field(key,title,listOf("关","开"),if(on) 1 else 0)
 private fun pick(key:String,title:String,choices:String,i:Int=0)=Field(key,title,choices.split("|"),i)
 private fun cmd(key:String,title:String)=Field(key,title)
@@ -64,7 +64,7 @@ val pages = mapOf(
         flag("quick","长按快捷控制"),pick("follow","跟踪方式","AUTO|MANUAL"),
         pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒",1)),
     Page.AUDIO to listOf(flag("tone","提示音"),cmd("soundPage","分阶段提示音"),
-        Field("level","应用内音量",(0..10).map { "${it*10}%" },4),
+        Field("level","应用内音量",initial=40,range=0..100,suffix="%",step=5),
         flag("voice","中文语音",true),cmd("words","播报内容"),pick("frequency","语音播报","仅接近|状态变化|含定时提醒",1),cmd("play","试听")),
     Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","单次|双次|三次|渐强|长短|长振",4),
         pick("buzzDuration","单次振动时长","50 ms|100 ms|200 ms|400 ms|800 ms",2),
@@ -81,9 +81,11 @@ val pages = mapOf(
         pick("lead","距离模式阈值","0.5 km|1 km|3 km|5 km|10 km",3),
         pick("timeLead","时间模式阈值","10 秒|20 秒|30 秒|60 秒|120 秒",2),
         flag("visual","视觉提醒"),pick("effect","视觉样式","工业边框|全屏辉光|底部涌动",1),
-        Field("borderBrightness","边框亮度",initial=92,range=10..100,suffix="%"),
-        Field("glowBrightness","辉光亮度",initial=84,range=10..100,suffix="%"),
-        Field("waveSpeed","涌动速度",initial=5,range=1..10,suffix="×"),
+        Field("borderBrightness","边框亮度",initial=90,range=10..100,suffix="%",step=5),
+        Field("borderWidth","边框宽度",initial=10,range=5..30,suffix=" px",step=5),
+        Field("glowBrightness","辉光亮度",initial=85,range=10..100,suffix="%",step=5),
+        Field("waveSpeed","涌动速度",initial=25,range=5..50,suffix="%",step=5),
+        Field("waveHeight","涌动幅度",initial=10,range=5..30,suffix=" px",step=5),
         cmd("alertMore","提醒细节")),
     Page.ALERT_MORE to listOf(
         flag("stage60","距离模式 · 进入预警范围"),

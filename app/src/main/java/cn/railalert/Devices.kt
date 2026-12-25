@@ -99,7 +99,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
                 vibrator.vibrate(VibrationEffect.createWaveform(wave.times,wave.amplitudes,-1),attr)
             } else vibrator.vibrate(VibrationEffect.createWaveform(wave.times,-1),attr)
         }
-        val volume=s.value("level")/10f
+        val volume=s.value("level")/100f
         val voice=c.speak || c.key=="play" && s.value("voice")==1
         val tone=c.tone || c.key=="playAlert" || c.key=="play" && s.value("tone")==1
         if(volume==0f || (!tone && !voice) || am.ringerMode!=AudioManager.RINGER_MODE_NORMAL) {
