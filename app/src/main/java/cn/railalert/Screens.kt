@@ -28,31 +28,24 @@ val examples = Phase.entries.map {
 
 enum class Page(val title:String) {
     HOME("终端"), DETAIL("车次详情"), QUICK("快捷控制"), MENU("设置中心"),
-    WORDS("播报内容"), SOUNDS("分阶段提示音"), ALERT("预警"), DATA("列车与观测点"),
-    DISPLAY("显示"), AUDIO("声音与播报"), HAPTIC("振动"), INPUT("操作"),
-    SIM("模拟回放"), DEVICE("设备工具"), SYSTEM("系统"), DEBUG("诊断")
+    WORDS("播报文案"), SOUNDS("提示音"), ALERT("预警"), ALERT_MORE("提醒细节"),
+    DATA("数据来源"), DATA_MORE("数据管理"), DISPLAY("显示"), AUDIO("声音"),
+    HAPTIC("振动"), INPUT("操作"), SIM("模拟"), DEVICE("设备"),
+    SYSTEM("系统"), DEBUG("诊断")
 }
-data class SettingsGroup(val title:String,val description:String,val pages:List<Page>)
+data class SettingsGroup(val title:String,val pages:List<Page>)
 val settingGroups=listOf(
-    SettingsGroup("观测与提醒","先选数据，再配置怎样提醒",listOf(Page.ALERT,Page.DATA)),
-    SettingsGroup("界面与操作","屏幕布局、手势和车次跟踪",listOf(Page.DISPLAY,Page.INPUT)),
-    SettingsGroup("提示方式","分别配置声音、语音和振动",listOf(Page.AUDIO,Page.HAPTIC)),
-    SettingsGroup("模拟与维护","回放、设备工具、系统和诊断",listOf(Page.SIM,Page.DEVICE,Page.SYSTEM,Page.DEBUG))
+    SettingsGroup("提醒与数据",listOf(Page.ALERT,Page.DATA)),
+    SettingsGroup("显示与操作",listOf(Page.DISPLAY,Page.INPUT)),
+    SettingsGroup("声音与振动",listOf(Page.AUDIO,Page.HAPTIC)),
+    SettingsGroup("高级",listOf(Page.SIM,Page.DEVICE,Page.SYSTEM,Page.DEBUG))
 )
 val categories=settingGroups.flatMap { it.pages }
-val categoryDescriptions=mapOf(
-    Page.ALERT to "模式、触发阈值与提醒方式",
-    Page.DATA to "数据来源、观测点、车站与联网修正",
-    Page.DISPLAY to "屏幕方向、字号、亮度与视觉反馈",
-    Page.AUDIO to "提示音、语音播报和自定义文案",
-    Page.HAPTIC to "振动节奏、时长和强度",
-    Page.INPUT to "手势、车次跟踪和快捷操作",
-    Page.SIM to "场景、回放速度、暂停与循环",
-    Page.DEVICE to "定位与实验传感器",
-    Page.SYSTEM to "偏好状态、清理和恢复默认",
-    Page.DEBUG to "注入事件与运行日志"
+val subpageParents=mapOf(
+    Page.SOUNDS to Page.AUDIO,Page.WORDS to Page.AUDIO,
+    Page.ALERT_MORE to Page.ALERT,Page.DATA_MORE to Page.DATA
 )
-val subpages=setOf(Page.SOUNDS,Page.WORDS)
+val subpages=subpageParents.keys
 val scenes = listOf("单车接近","上下行交替","双线同时","三线重叠","手动切车","停车重启","列车晚点","数据中断","定位失效")
 data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0,
     val range:IntRange?=null,val suffix:String="")
@@ -91,9 +84,8 @@ val pages = mapOf(
         Field("borderBrightness","边框亮度",initial=92,range=10..100,suffix="%"),
         Field("glowBrightness","辉光亮度",initial=84,range=10..100,suffix="%"),
         Field("waveSpeed","涌动速度",initial=5,range=1..10,suffix="×"),
-        flag("switch","切换反馈"),flag("passed","预计经过提示",true),
-        pick("repeat","重复声音间隔","关闭|15 秒|30 秒|60 秒"),
-        pick("alertScope","提醒范围","全部候选|当前车次"),
+        cmd("alertMore","提醒细节")),
+    Page.ALERT_MORE to listOf(
         flag("stage60","距离模式 · 进入预警范围"),
         flag("stage30","距离模式 · 剩余 50%",false),
         flag("stage15","距离模式 · 剩余 25%",false),
@@ -102,6 +94,9 @@ val pages = mapOf(
         flag("timeStage30","时间模式 · 剩余 50%",false),
         flag("timeStage15","时间模式 · 剩余 25%",false),
         flag("timeStage5","时间模式 · 剩余 10%",false),
+        pick("repeat","重复提醒间隔","关闭|15 秒|30 秒|60 秒"),
+        pick("alertScope","提醒对象","全部车次|当前车次"),
+        flag("switch","切换车次反馈"),flag("passed","预计经过提醒",true),
         flag("faultAlert","数据异常提醒")),
     Page.WORDS to
         listOf("60","30","15","5","T60","T30","T15","T5","Pass","Fault","Approach")
@@ -110,8 +105,10 @@ val pages = mapOf(
         pick("feedMode","推算数据模式","混合模式|余票网直连|仅图定"),
         flag("online","自动更新正晚点"),pick("refreshRate","刷新间隔","5 分钟|10 分钟|15 分钟"),
         flag("showModel","显示车型",true),cmd("point","重新定位观测点"),
-        cmd("public","刷新正晚点 · 余票网"),cmd("watch","选择实时修正文件"),cmd("retry","重新读取文件"),cmd("unwatch","停止文件同步"),
-        cmd("import","导入 JSON / CSV / GTFS ZIP"),cmd("clear","删除本地缓存")),
+        cmd("dataMore","数据与文件管理")),
+    Page.DATA_MORE to listOf(cmd("public","刷新正晚点"),cmd("watch","选择修正文件"),
+        cmd("retry","重新读取文件"),cmd("unwatch","停止文件同步"),
+        cmd("import","导入时刻表 / GTFS"),cmd("clear","清除导入数据")),
     Page.SIM to listOf(Field("scene","演示场景",scenes))+transport,
     Page.DEVICE to listOf(cmd("gps","持续定位 / 停止"),cmd("sensors","实验传感器 / 停止"),cmd("mic","实验音量 / 停止")),
     Page.SYSTEM to listOf(cmd("erase","清空日志"),cmd("defaults","恢复默认设置")),

@@ -62,22 +62,17 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                             Column(Modifier.fillMaxWidth(if(wide) .24f else 1f).fillMaxHeight()
                                 .background(surface).verticalScroll(rememberScrollState())) {
                                 settingGroups.forEach { group->
-                                    Text(group.title,Modifier.padding(start=14.dp,end=10.dp,top=14.dp,bottom=2.dp),
-                                        color=P.cyan,fontSize=14.sp,fontWeight=FontWeight.Bold)
-                                    Text(group.description,Modifier.padding(horizontal=14.dp,vertical=2.dp),
-                                        color=quiet,fontSize=11.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    Text(group.title,Modifier.padding(start=14.dp,end=10.dp,top=12.dp,bottom=3.dp),
+                                        color=quiet,fontSize=12.sp,fontWeight=FontWeight.Bold)
                                     group.pages.forEach { item->
-                                        val on=item==selected || item==Page.AUDIO && selected in subpages
+                                        val on=item==selected || item==subpageParents[selected]
                                         Row(Modifier.fillMaxWidth().background(if(on) active else surface)
-                                            .clickable { send(Action.Open(item)) }.heightIn(min=P.control),
+                                            .clickable { send(Action.Open(item)) }.heightIn(min=44.dp),
                                             verticalAlignment=Alignment.CenterVertically) {
-                                            Box(Modifier.size(3.dp,24.dp).background(if(on) P.cyan else Color.Transparent))
-                                            Column(Modifier.weight(1f).padding(horizontal=12.dp,vertical=8.dp)) {
-                                                Text(item.title,color=if(on) P.cyan else P.white,
-                                                    fontSize=P.label,fontWeight=if(on) P.strong else null)
-                                                Text(categoryDescriptions[item].orEmpty(),color=quiet,fontSize=12.sp,
-                                                    maxLines=1,overflow=TextOverflow.Ellipsis)
-                                            }
+                                            Box(Modifier.size(3.dp,22.dp).background(if(on) P.cyan else Color.Transparent))
+                                            Text(item.title,Modifier.weight(1f).padding(horizontal=12.dp,vertical=9.dp),
+                                                color=if(on) P.cyan else P.white,fontSize=P.label,
+                                                fontWeight=if(on) P.strong else null)
                                         }
                                     }
                                 }
@@ -86,19 +81,23 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                         if(wide || page!=Page.MENU) key(selected) {
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)) {
 
-                                if(selected in setOf(Page.DEVICE,Page.HAPTIC,Page.SYSTEM,Page.DATA,Page.DEBUG))
+                                if(selected in setOf(Page.DEVICE,Page.HAPTIC,Page.SYSTEM,Page.DATA,Page.DATA_MORE,Page.DEBUG))
                                     Info(s.info)
                                 var lastSection by remember(selected) { mutableStateOf<String?>(null) }
                                 if(selected==Page.ALERT) AlertModes(s,send)
                                 pages.getValue(selected).filterNot { it.key.startsWith("voiceRule") }.forEach { f->
                                     val mode=s.value("alertMode")
-                                    if((selected!=Page.ALERT || when(f.key){
+                                    if((selected !in setOf(Page.ALERT,Page.ALERT_MORE) || when(f.key){
                                         "alertMode"->false
                                         "lead","stage60","stage30","stage15","stage5"->mode==0
                                         "timeLead","timeStage60","timeStage30","timeStage15","timeStage5"->mode==1
                                         "effect","switch","borderBrightness","glowBrightness","waveSpeed"->s.value("visual")==1
                                             && (f.key!="glowBrightness" || s.value("effect") in 1..2)
                                             && (f.key!="waveSpeed" || s.value("effect")==2)
+                                        else->true
+                                    }) && (selected!=Page.ALERT_MORE || when(f.key){
+                                        "stage60","stage30","stage15","stage5"->mode==0
+                                        "timeStage60","timeStage30","timeStage15","timeStage5"->mode==1
                                         else->true
                                     }) && when(f.key){
                                         "point"->s.value("source")==4
@@ -198,7 +197,8 @@ private fun Info(lines:List<String>) {
 
 @Composable
 private fun Header(s:Screen,wide:Boolean,send:Send) {
-    val title=if(s.page in subpages) s.page.title else if(wide && s.page in categories) "设置中心" else s.page.title
+    val parent=subpageParents[s.page]
+    val title=if(parent!=null) s.page.title else if(wide && s.page in categories) "设置中心" else s.page.title
     Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=16.dp),
         verticalAlignment=Alignment.CenterVertically) {
         if(wide) Text(title,fontWeight=P.strong,color=P.white,fontSize=20.sp)
@@ -213,7 +213,7 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
                 }
             }
         }
-        Text(if(s.page in subpages) "返回声音" else if(!wide && s.page in categories)"返回设置" else "返回终端",
+        Text(if(parent!=null) "返回${parent.title}" else if(!wide && s.page in categories)"返回设置" else "返回终端",
             Modifier.clickable { send(Action.Back) }.padding(vertical=12.dp),color=P.cyan,fontSize=P.label)
     }
     HorizontalDivider(color=hair)

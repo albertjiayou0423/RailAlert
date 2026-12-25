@@ -382,7 +382,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 save()
             }
             is Action.Open->if(!locked) page=action.page
-            Action.Back->if(confirm) confirm=false else if(page in subpages) page=Page.AUDIO else page=if(page in categories &&
+            Action.Back->if(confirm) confirm=false else if(page in subpages) page=subpageParents.getValue(page) else page=if(page in categories &&
                 app.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT) Page.MENU else Page.HOME
             is Action.Step->if(page==Page.HOME && events.size>1) {
                 selector.step(events,action.by)
@@ -394,6 +394,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 when(k){
                     "soundPage"->page=Page.SOUNDS
                     "words"->page=Page.WORDS
+                    "alertMore"->page=Page.ALERT_MORE
+                    "dataMore"->page=Page.DATA_MORE
                     "playAlert"->{commands.trySend(Cue("playAlert",chime=Chime.entries[(setting("previewSound")).coerceIn(0,7)]))}
                     "unlock"->locked=false
                     "lock"->{ locked=true;page=Page.HOME }
@@ -684,7 +686,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             Page.SYSTEM->listOf("RailAlert   0.9.2-alpha     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
-            Page.DATA->when(setting("source")){
+            Page.DATA,Page.DATA_MORE->when(setting("source")){
                 3,4->listOf(if(networkFailed) "联网失败 · 保留原数据" else if(setting("source")==3) "观测点 · 车站" else if(board?.point!=null) "已固定观测点 · 移动后请重新定位" else locationNote, "图定 ${board?.edition?:"--"}  ·  当前区间 ${events.size} 趟",board?.publicStamp?.let {
                     val fresh=board?.updates?.entries?.values?.count { a->now-a.observed in -30.0..900.0 }
                     val status=if(now-it>900) "已过期" else "有效 $fresh 趟"
