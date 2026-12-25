@@ -405,9 +405,8 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
                             }))
                         Text(f.suffix,color=quiet,fontSize=13.sp)
                     }
-                    Text(if(numericError) "请输入 ${limits.first}–${limits.last}${f.suffix}，步长 $step"
-                        else "${limits.first}–${limits.last}${f.suffix} · 步长 $step · 自动保存",
-                        color=if(numericError) P.amber else quiet,fontSize=11.sp)
+                    if(numericError) Text("请输入 ${limits.first}–${limits.last}${f.suffix}，步长 $step",
+                        color=P.amber,fontSize=11.sp)
                 }
             }
             binary->{
