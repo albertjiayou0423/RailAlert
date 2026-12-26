@@ -40,6 +40,24 @@ val settingGroups=listOf(
     SettingsGroup("声音与振动",listOf(Page.AUDIO,Page.HAPTIC)),
     SettingsGroup("帮助与维护",listOf(Page.SYSTEM))
 )
+data class GuideStep(val page:Page,val title:String,val body:String)
+val guideSteps=listOf(
+    GuideStep(Page.HOME,"主页终端","查看车次、线路、倒计时、公里标、车型、类型、速度、方向、时钟和顶部进度。所有读数随当前数据源变化。"),
+    GuideStep(Page.DETAIL,"车次详情","长按车次打开详情。这里查看区间、距离、速度、预计时间、车型类型、候选次序、数据来源和推算依据；缺项会说明，不用猜测值填补。"),
+    GuideStep(Page.QUICK,"快捷控制","长按终端空白处打开快捷面板。可切 AUTO/MANUAL、控制提示音/振动/视觉提醒、锁定终端或进入完整设置；左右滑动和音量键可切换车次。"),
+    GuideStep(Page.MENU,"设置导航","设置分为提醒与数据、显示与操作、声音与振动、帮助与维护。下面会逐页走过可用设置。"),
+    GuideStep(Page.ALERT,"预警","选择距离或时间模式并分别设阈值。可开关视觉提醒，选择边框/辉光/涌动，再调整亮度、宽度、速度和幅度；数值步长为 5 且自动保存。提醒细节在下一页。"),
+    GuideStep(Page.ALERT_MORE,"提醒细节","设置两种模式各阶段提醒，重复间隔、提醒对象、切车反馈、预计经过提醒和数据异常提醒。"),
+    GuideStep(Page.DATA,"数据来源","选择本地时刻表、授权文件同步、车站推算或定位观测。可切混合/直连/仅图定、联网更新、刷新间隔、车型显示和重新定位。"),
+    GuideStep(Page.DATA_MORE,"数据管理","手动刷新正晚点、选择或重读授权修正文件、停止同步、导入时刻表/GTFS，或清除导入数据。"),
+    GuideStep(Page.DISPLAY,"显示","调整横竖屏、终端字号、日夜模式、应用亮度、保持亮屏、视觉强度和减少动态效果。"),
+    GuideStep(Page.INPUT,"操作","设置音量键切车、左右滑动、长按车次详情、长按快捷控制、AUTO/MANUAL 跟踪和手动选择后的恢复时间。"),
+    GuideStep(Page.AUDIO,"声音与语音","开关提示音和中文语音，调整音量、语音频率；可进入阶段音色和播报文案分别设置页，也可试听。"),
+    GuideStep(Page.SOUNDS,"阶段音色","距离和时间模式的各阶段、经过及异常提示音独立选择。选择试听音色后点试听提示音。"),
+    GuideStep(Page.WORDS,"播报文案","逐项编辑阶段、列车接近、经过和异常播报。可使用车次、方向和倒计时占位符。"),
+    GuideStep(Page.HAPTIC,"振动","开关振动，设置节奏、时长、间隔和强度，再用测试振动检查设备效果。"),
+    GuideStep(Page.SYSTEM,"帮助与维护","这里可以重新运行本导览或恢复默认设置。完成导览不会改动你的设置。")
+)
 val categories=settingGroups.flatMap { it.pages }
 val subpageParents=mapOf(
     Page.SOUNDS to Page.AUDIO,Page.WORDS to Page.AUDIO,
@@ -64,7 +82,7 @@ val pages = mapOf(
         flag("quick","长按快捷控制"),pick("follow","跟踪方式","AUTO|MANUAL"),
         pick("return","手动后恢复 AUTO","从不|15 秒|30 秒|60 秒",1)),
     Page.AUDIO to listOf(flag("tone","提示音"),cmd("soundPage","分阶段提示音"),
-        Field("level","应用内音量",initial=40,range=0..100,suffix="%",step=5),
+        Field("level","应用内音量",initial=50,range=0..100,suffix="%",step=5),
         flag("voice","中文语音",true),cmd("words","播报内容"),pick("frequency","语音播报","仅接近|状态变化|含定时提醒",1),cmd("play","试听")),
     Page.HAPTIC to listOf(flag("vibrate","振动"),pick("pattern","振动模式","单次|双次|三次|渐强|长短|长振",4),
         pick("buzzDuration","单次振动时长","50 ms|100 ms|200 ms|400 ms|800 ms",2),
@@ -76,22 +94,22 @@ val pages = mapOf(
         pick("timeSound60","时间模式 · 进入预警范围",soundChoices,2),pick("timeSound30","时间模式 · 剩余 50%",soundChoices,3),
         pick("timeSound15","时间模式 · 剩余 25%",soundChoices,4),pick("timeSound5","时间模式 · 剩余 10%",soundChoices,5),
         pick("soundPass","经过提示音",soundChoices,6),pick("soundFault","异常提示音",soundChoices,7),
-        pick("previewSound","试听音色","接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音"),cmd("playAlert","试听提示音")),
+        pick("previewSound","试听音色","接近钟声|玻璃音|通知音|木块音|低击音|结束音|数字音|清脆音",7),cmd("playAlert","试听提示音")),
     Page.ALERT to listOf(pick("alertMode","预警模式","距离模式|时间模式"),
-        pick("lead","距离模式阈值","0.5 km|1 km|3 km|5 km|10 km",3),
+        pick("lead","距离模式阈值","0.5 km|1 km|3 km|5 km|10 km",1),
         pick("timeLead","时间模式阈值","10 秒|20 秒|30 秒|60 秒|120 秒",2),
         flag("visual","视觉提醒"),pick("effect","视觉样式","工业边框|全屏辉光|底部涌动",1),
-        Field("borderBrightness","边框亮度",initial=90,range=10..100,suffix="%",step=5),
-        Field("borderWidth","边框宽度",initial=10,range=5..30,suffix=" px",step=5),
-        Field("glowBrightness","辉光亮度",initial=85,range=10..100,suffix="%",step=5),
+        Field("borderBrightness","边框亮度",initial=100,range=10..100,suffix="%",step=5),
+        Field("borderWidth","边框宽度",initial=15,range=5..30,suffix=" px",step=5),
+        Field("glowBrightness","辉光亮度",initial=80,range=10..100,suffix="%",step=5),
         Field("waveSpeed","涌动速度",initial=25,range=5..50,suffix="%",step=5),
         Field("waveHeight","涌动幅度",initial=10,range=5..30,suffix=" px",step=5),
         cmd("alertMore","提醒细节")),
     Page.ALERT_MORE to listOf(
         flag("stage60","距离模式 · 进入预警范围"),
-        flag("stage30","距离模式 · 剩余 50%",false),
+        flag("stage30","距离模式 · 剩余 50%",true),
         flag("stage15","距离模式 · 剩余 25%",false),
-        flag("stage5","距离模式 · 剩余 10%",false),
+        flag("stage5","距离模式 · 剩余 10%",true),
         flag("timeStage60","时间模式 · 进入预警范围",true),
         flag("timeStage30","时间模式 · 剩余 50%",false),
         flag("timeStage15","时间模式 · 剩余 25%",false),
@@ -126,7 +144,7 @@ data class Screen(val read:Readout=Readout(), val page:Page=Page.HOME,
     val dialog:Boolean=false, val pulse:Long=0, val notice:Notice?=null,
     val stations:Map<String,String> = emptyMap(),val station:String="",
     val watching:Boolean=false,val syncFailed:Boolean=false,val templates:Map<String,String> = emptyMap(),
-    val guideFirstRun:Boolean=false) {
+    val guideActive:Boolean=false,val guideStep:Int=0) {
     fun value(key:String)=prefs[key]?:fields.getValue(key).initial
 }
 sealed interface Action {
@@ -158,7 +176,7 @@ fun defaultTemplate(key:String)=when(key){
     "Fault"->"{车次}，推算错误"
     "Approach"->"{车次}{方向}，列车接近"
     "T60","T30","T15","T5"->"{车次}{方向}，预计通过，请注意"
-    else->"{车次}{方向}，列车接近，请注意"
+    else->"{车次}{方向}，列车接近"
 }
 fun expandTemplate(text:String,number:String,direction:String,seconds:Double):String =
     text.replace("{车次}",spokenTrainNumber(number))

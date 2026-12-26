@@ -136,6 +136,8 @@ class MainActivity:ComponentActivity(){
             val input=Modifier.pointerInput(Unit){
                 awaitEachGesture {
                     val down=awaitFirstDown()
+                    val initial=vm.screen.value
+                    if(initial.guideActive){waitForUpOrCancellation();return@awaitEachGesture}
                     val start=down.position
                     val w=size.width.toFloat()
                     val h=size.height.toFloat()
@@ -145,7 +147,6 @@ class MainActivity:ComponentActivity(){
                     val v=(start.y-(h-panelHeight)/2)/panelHeight
                     val train=u in 0f.. .299f && v in 0f.. .18f
                     val clock=v in .86f..1f && u in .32f.. .70f
-                    val initial=vm.screen.value
                     if(initial.read.locked){
                         val capsule=u in .79f.. .99f && v in .74f.. .93f
                         if(capsule){

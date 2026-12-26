@@ -41,7 +41,13 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
         BoxWithConstraints(Modifier.fillMaxSize().background(P.black).displayCutoutPadding()
             .padding(horizontal=10.dp,vertical=8.dp)) {
             val wide=maxWidth>=maxHeight
-            val page=s.page
+            val guide=guideSteps.getOrNull(s.guideStep.coerceIn(guideSteps.indices)).takeIf { s.guideActive }
+            val page=guide?.page ?: s.page
+            val visible=s.copy(page=page)
+            val uiSend:Send={ action->
+                if(!s.guideActive || action is Action.Change && action.key in
+                    setOf("guideStart","guidePrevious","guideNext","guideSkip")) send(action)
+            }
             if(page==Page.HOME || page==Page.DETAIL) {
                 Box(modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                     Box(Modifier.aspectRatio(16f/9f)) { Terminal(s,Modifier,pulse,feedback,unlockProgress) }
@@ -54,9 +60,9 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                 if(page==Page.DETAIL) Detail(s.read,wide)
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    Header(s,wide,send)
-                    if(page==Page.GUIDE) GuideContent(Modifier.weight(1f),s,send)
-                    else if(page==Page.QUICK) Quick(s,wide,send)
+                    Header(visible,wide,uiSend,s.guideActive)
+                    if(page==Page.GUIDE) GuideContent(Modifier.weight(1f),uiSend)
+                    else if(page==Page.QUICK) Quick(s,wide,uiSend)
                     else Row(Modifier.weight(1f)) {
                         val selected=if(wide && page==Page.MENU) Page.ALERT else page
                         if(wide || page==Page.MENU) {
@@ -68,7 +74,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                     group.pages.forEach { item->
                                         val on=item==selected || item==subpageParents[selected]
                                         Row(Modifier.fillMaxWidth().background(if(on) active else surface)
-                                            .clickable { send(Action.Open(item)) }.heightIn(min=44.dp),
+                                            .clickable { uiSend(Action.Open(item)) }.heightIn(min=44.dp),
                                             verticalAlignment=Alignment.CenterVertically) {
                                             Box(Modifier.size(3.dp,22.dp).background(if(on) P.cyan else Color.Transparent))
                                             Text(item.title,Modifier.weight(1f).padding(horizontal=12.dp,vertical=9.dp),
@@ -85,7 +91,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                 if(selected in setOf(Page.DEVICE,Page.HAPTIC,Page.SYSTEM,Page.DATA,Page.DATA_MORE,Page.DEBUG))
                                     Info(s.info)
                                 var lastSection by remember(selected) { mutableStateOf<String?>(null) }
-                                if(selected==Page.ALERT) AlertModes(s,send)
+                                if(selected==Page.ALERT) AlertModes(s,uiSend)
                                 pages.getValue(selected).filterNot { it.key.startsWith("voiceRule") }.forEach { f->
                                     val mode=s.value("alertMode")
                                     if((selected !in setOf(Page.ALERT,Page.ALERT_MORE) || when(f.key){
@@ -142,13 +148,13 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                                 Text(section,Modifier.padding(top=14.dp,bottom=4.dp),
                                                     color=P.cyan,fontSize=14.sp)
                                             if(section!=null) lastSection=section
-                                            Control(f,s,send)
-                                            if(f.key=="source" && s.value("source") in 2..3) StationPicker(s,send)
+                                            Control(f,s,uiSend)
+                                            if(f.key=="source" && s.value("source") in 2..3) StationPicker(s,uiSend)
                                         }
                                 }
                                 if(selected==Page.ALERT)
                                     Info(listOf("距离模式只看剩余沿线距离。时间模式只看预计到达时间。两种模式的阶段提醒分别保存。"))
-                                if(selected==Page.WORDS) TemplateEditor(s,send)
+                                if(selected==Page.WORDS) TemplateEditor(s,uiSend)
                                 if(selected==Page.ALERT || selected==Page.SYSTEM || selected==Page.DATA)
                                     Info(listOf("仅供辅助观测，不能据此进入或穿越铁路。"))
                             }
@@ -156,42 +162,63 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                     }
                 }
             }
-            if(s.dialog) AlertDialog(onDismissRequest={send(Action.Back)},shape=RectangleShape,
+            if(s.guideActive) GuideTourOverlay(s,uiSend)
+            if(s.dialog) AlertDialog(onDismissRequest={uiSend(Action.Back)},shape=RectangleShape,
                 title={Text("恢复默认设置？")},text={Text("恢复当前默认偏好和 VNP 车站推算模式。已导入的文件会保留。")},
-                confirmButton={TextButton({send(Action.Change("confirm"))}){Text("确认恢复")}},
-                dismissButton={TextButton({send(Action.Back)}){Text("取消")}})
+                confirmButton={TextButton({uiSend(Action.Change("confirm"))}){Text("确认恢复")}},
+                dismissButton={TextButton({uiSend(Action.Back)}){Text("取消")}})
         }
     }
 }
 
 @Composable
-private fun GuideContent(modifier:Modifier,s:Screen,send:Send) {
-    Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter) {
-    Column(Modifier.fillMaxWidth().widthIn(max=760.dp).verticalScroll(rememberScrollState())
-        .padding(horizontal=18.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text("快速了解 RailAlert",color=P.white,fontSize=22.sp,fontWeight=FontWeight.Bold)
-        Text("按下面几步选择数据、读懂估算值并设置提醒。",color=quiet,fontSize=14.sp)
-        val steps=listOf(
-            "选择观测方式" to "车站推算适合查看站点班次；线路旁观测请选择定位观测，并在铁路附近设定观测点。",
-            "区分数据与估算" to "车次、速度、公里标和通过时间取决于当前数据源。详情标为“参考”的车型不是当天实测；显示“未提供”或“--”表示没有可靠数据，不会补造。",
-            "设置提醒" to "距离模式按沿线剩余距离触发，时间模式按预计到达时间触发。声音、语音、振动和视觉提醒可分别调整。",
-            "注意安全" to "本应用不是列车探测器或铁路安全防护设备。只在合法公共区域观测，绝不进入或穿越铁路。"
-        )
-        steps.forEachIndexed { index,(title,body)->
-            Column(Modifier.fillMaxWidth().background(surface,RectangleShape)
-                .border(1.dp,hair,RectangleShape).padding(horizontal=14.dp,vertical=11.dp)) {
-                Text("0${index+1}  $title",color=if(index==3) P.amber else P.cyan,
-                    fontSize=15.sp,fontWeight=FontWeight.Bold)
-                Text(body,Modifier.padding(top=5.dp),color=P.white,fontSize=14.sp,lineHeight=20.sp)
-            }
-        }
-        if(s.guideFirstRun) Row(Modifier.fillMaxWidth().padding(top=4.dp),
-            horizontalArrangement=Arrangement.End) {
-            Text("开始使用",Modifier.background(P.cyan,RectangleShape).clickable {
-                send(Action.Change("guideDone"))
+private fun GuideContent(modifier:Modifier,send:Send) {
+    Box(modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+        Column(Modifier.fillMaxWidth().widthIn(max=600.dp).padding(24.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            Text("逐屏操作导览",color=P.white,fontSize=22.sp,fontWeight=FontWeight.Bold)
+            Text("会依次打开主页、车次详情、快捷面板和每个普通设置页，逐页介绍控件。导览不会改动你的设置。",
+                color=quiet,fontSize=15.sp,lineHeight=21.sp)
+            Text("开始导览",Modifier.background(P.cyan,RectangleShape).clickable {
+                send(Action.Change("guideStart"))
             }.padding(horizontal=18.dp,vertical=11.dp),color=P.ink,fontSize=15.sp,fontWeight=FontWeight.Bold)
         }
     }
+}
+
+@Composable
+private fun GuideTourOverlay(s:Screen,send:Send) {
+    val step=guideSteps[s.guideStep.coerceIn(guideSteps.indices)]
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.42f))) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max=820.dp)
+            .padding(horizontal=12.dp,vertical=10.dp).background(surface,RectangleShape)
+            .border(1.dp,P.cyan.copy(alpha=.72f),RectangleShape).padding(horizontal=16.dp,vertical=12.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text(step.title,Modifier.weight(1f),color=P.cyan,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                Text("%02d / %02d".format(s.guideStep+1,guideSteps.size),color=quiet,
+                    fontFamily=P.number,fontSize=14.sp)
+            }
+            Text(step.body,color=P.white,fontSize=14.sp,lineHeight=19.sp,
+                maxLines=4,overflow=TextOverflow.Ellipsis)
+            Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                drawRect(Color(0xff30383c))
+                drawRect(P.cyan,size=androidx.compose.ui.geometry.Size(
+                    size.width*(s.guideStep+1f)/guideSteps.size,size.height))
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("跳过",Modifier.clickable { send(Action.Change("guideSkip")) }
+                    .padding(horizontal=8.dp,vertical=8.dp),color=quiet,fontSize=14.sp)
+                Spacer(Modifier.weight(1f))
+                if(s.guideStep>0) Text("上一步",Modifier.clickable {
+                    send(Action.Change("guidePrevious"))
+                }.padding(horizontal=10.dp,vertical=8.dp),color=P.white,fontSize=14.sp)
+                Text(if(s.guideStep==guideSteps.lastIndex) "完成" else "下一步",
+                    Modifier.background(P.cyan,RectangleShape).clickable {
+                        send(Action.Change("guideNext"))
+                    }.padding(horizontal=16.dp,vertical=9.dp),color=P.ink,fontSize=14.sp,fontWeight=FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -228,7 +255,7 @@ private fun Info(lines:List<String>) {
 }
 
 @Composable
-private fun Header(s:Screen,wide:Boolean,send:Send) {
+private fun Header(s:Screen,wide:Boolean,send:Send,guided:Boolean=false) {
     val parent=subpageParents[s.page]
     val title=if(parent!=null) s.page.title else if(wide && s.page in categories) "设置中心" else s.page.title
     Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=16.dp),
@@ -245,8 +272,8 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
                 }
             }
         }
-        val firstGuide=s.page==Page.GUIDE && s.guideFirstRun
-        if(!firstGuide) Text(if(parent!=null) "返回${parent.title}" else if(!wide && s.page in categories)"返回设置" else "返回终端",
+        if(guided) Text("导览中",color=P.cyan,fontSize=P.label)
+        else Text(if(parent!=null) "返回${parent.title}" else if(!wide && s.page in categories)"返回设置" else "返回终端",
             Modifier.clickable { send(Action.Back) }.padding(vertical=12.dp),color=P.cyan,fontSize=P.label)
     }
     HorizontalDivider(color=hair)

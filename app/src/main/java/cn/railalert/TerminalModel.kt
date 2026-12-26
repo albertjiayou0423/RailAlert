@@ -158,7 +158,9 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private val settingsWrites=Channel<SettingsSnapshot>(Channel.CONFLATED)
     private var settingsRevision=0L
     private var settingsStatus="正在读取设置"
-    private var guideSeen=false
+    private var walkthroughComplete=false
+    private var guideActive=false
+    private var guideStep=0
     private var requestPoint=true
     private var initialized=false
     private var loading:Job?=null
@@ -180,7 +182,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                             p.clear()
                             p[booleanPreferencesKey("pointModeReady")]=true
                             p[booleanPreferencesKey("numericScaleV1")]=true
-                            p[booleanPreferencesKey("guideSeen")]=guideSeen
+                            p[booleanPreferencesKey("walkthroughComplete")]=walkthroughComplete
                             p[stationKey]=snapshot.station
                             snapshot.words.forEach { (k,v)->p[stringPreferencesKey("voice_"+k)]=v }
                             snapshot.values.forEach { (k,v)->p[intPreferencesKey(k)]=v }
@@ -205,8 +207,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 emit(emptyPreferences())
             }.first()
             settingsStatus=if(readFailed) "读取设置失败，当前使用默认值" else "已读取本地设置"
-            guideSeen=data[booleanPreferencesKey("guideSeen")] ?: false
-            if(!guideSeen) page=Page.GUIDE
+            walkthroughComplete=data[booleanPreferencesKey("walkthroughComplete")] ?: false
+            if(!walkthroughComplete){page=Page.GUIDE;guideActive=true;guideStep=0}
             templateKeys.forEach { k->data[stringPreferencesKey("voice_"+k)]?.let { templates[k]=it } }
             fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf {
                 f.range?.contains(it) ?: (f.optionValues?.contains(it) ?: (it in f.options.indices))
@@ -391,7 +393,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 save()
             }
             is Action.Open->if(!locked) page=action.page
-            Action.Back->if(confirm) confirm=false else if(page in subpages) page=subpageParents.getValue(page) else page=if(page in categories &&
+            Action.Back->if(guideActive){guideActive=false;page=Page.GUIDE} else if(confirm) confirm=false else if(page in subpages) page=subpageParents.getValue(page) else page=if(page in categories &&
                 app.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT) Page.MENU else Page.HOME
             is Action.Step->if(page==Page.HOME && events.size>1) {
                 selector.step(events,action.by)
@@ -405,8 +407,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     "words"->page=Page.WORDS
                     "alertMore"->page=Page.ALERT_MORE
                     "dataMore"->page=Page.DATA_MORE
-                    "guide"->page=Page.GUIDE
-                    "guideDone"->{guideSeen=true;page=Page.HOME;save()}
+                    "guide"->{page=Page.GUIDE;guideActive=true;guideStep=0}
+                    "guideStart"->{page=Page.GUIDE;guideActive=true;guideStep=0}
+                    "guidePrevious"->guideStep=(guideStep-1).coerceAtLeast(0)
+                    "guideNext","guideSkip"->if(k=="guideSkip" || guideStep>=guideSteps.lastIndex){
+                        walkthroughComplete=true;guideActive=false;page=Page.HOME;save()
+                    } else guideStep++
                     "playAlert"->{commands.trySend(Cue("playAlert",chime=Chime.entries[(setting("previewSound")).coerceIn(0,7)]))}
                     "unlock"->locked=false
                     "lock"->{ locked=true;page=Page.HOME }
@@ -715,6 +721,6 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         }
         state.value=Screen(r,page,prefs+("follow" to if(selector.manual) 1 else 0),info,confirm,pulse,
             if(wall<until) message else null,if(page==Page.DATA) catalogIndex?.stations.orEmpty() else emptyMap(),stationCode,
-            sync!=null,failures>0,templates.toMap(),!guideSeen)
+            sync!=null,failures>0,templates.toMap(),guideActive,guideStep)
     }
 }
