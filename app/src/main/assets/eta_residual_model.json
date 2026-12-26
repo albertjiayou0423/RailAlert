@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "feature_names": [
+    "bias",
+    "delay_10min",
+    "lead_10min",
+    "hour_sin",
+    "hour_cos",
+    "high_speed_prefix",
+    "conventional_prefix"
+  ],
+  "weights": [
+    10.01789474968061,
+    -132.5231811797678,
+    -2.061562967661776,
+    -22.434413183075513,
+    -45.98038901598894,
+    -9.728991561359752,
+    9.728991561334063
+  ],
+  "max_correction_s": 300.0,
+  "min_correction_s": 270.0,
+  "runs": 862,
+  "holdout_runs": 236,
+  "validation_baseline_mae_s": 136.77018633540374,
+  "validation_corrected_mae_s": 129.5188612877943,
+  "baseline_mae_s": 313.2132352941176,
+  "corrected_mae_s": 310.7784275027043
+}

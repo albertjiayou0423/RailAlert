@@ -83,7 +83,8 @@ object PublicDelay {
                         if(leg.arrive+anchor.first<=leg.depart+start) continue
                         val model=validModel(run["model"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
                             ?:run["trainStyle"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString)
-                        changes[id]=Adjustment(start,anchor.first,false,minOf(anchor.second,dep?.second?:anchor.second),model)
+                        changes[id]=Adjustment(start,anchor.first,false,minOf(anchor.second,dep?.second?:anchor.second),
+                            model,arrivalObserved=arr!=null)
                     }
                     reader.endObject()
                 }

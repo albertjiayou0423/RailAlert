@@ -1,6 +1,6 @@
 # RailAlert 开发记录
 
-- 增加轻量 ETA 残差模型后端：标准库岭回归训练器使用车次分组时间留出并要求 MAE 优于基线；Android 可加载通过样本量和误差门槛的模型资产，只修正 ETA 且限定最大修正幅度。当前无独立实测通过样本，故尚无权重资产，基线预测保持生效。`assembleDebug` 编译成功。详见 `docs/prediction_model.md`。
+- 用本机 4 份 yupiao delay/live 快照与对应 GTFS 生成 1,495 个相邻站实测延误样本，训练并加入 ETA 岭回归权重。整趟车按时间 60/20/20 分为训练、验证和最终留出，最终留出含 236 趟车；阈值选择在验证集完成，限幅后 MAE 从 313.2 秒降到 310.8 秒。客户端仅在 yupiao 实时数据且目标站尚无到达观测时应用，改用已知离站延误和目标站完整区间 ETA 特征；沿线点按区间里程比例使用修正，目标站已有观测时不修正。已在 Pixel 9a 安装并启动含训练权重的构建。样本生成/重训见 `tools/build_eta_samples.py`、`tools/train_eta_model.py` 和 `docs/prediction_model.md`。
 
 - 环境检查。空目录初始化 main，连接 albertjiayou0423/RailAlert。安装独立 JDK 17、SDK 35、Gradle 8.10.2，ADB 未发现实体设备。
 - 阶段 1。依据概念图内框 628 × 356 定义终端比例、颜色、字体、间距、控制尺寸和动效。竖屏采用 460 × 920 逻辑画布。

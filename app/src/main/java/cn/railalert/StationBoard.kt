@@ -138,7 +138,8 @@ data class LineRef(val raw:String,val start:Int,val end:Int){
 data class Segment(val id:String,val number:String,val dates:Set<String>,val from:String,
     val depart:Int,val arrive:Int,val distance:Double?,val method:String="shape",val to:String="",val ref:LineRef?=null)
 
-data class Adjustment(val departure:Int,val arrival:Int,val cancelled:Boolean,val observed:Long,val model:String?=null)
+data class Adjustment(val departure:Int,val arrival:Int,val cancelled:Boolean,val observed:Long,
+    val model:String?=null,val arrivalObserved:Boolean=true)
 
 // The overlay is scoped to a single station and never mutates the GTFS baseline.
 data class StationUpdates(val revision:Long=0,val entries:Map<String,Adjustment> = emptyMap())
@@ -258,7 +259,10 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
                 planned=run.planned,atPoint=point!=null,
                 timeProgress=run.arrival?.takeIf { it>run.start }?.let {
                     ((now-run.start)/(it-run.start)).coerceIn(0.0,1.0).toFloat()
-                },arrivalWindow=run.window,
+                },arrivalWindow=run.window,arrivalObserved=run.update?.arrivalObserved==true,
+                modelTargetArrivalTime=run.end.toDouble(),
+                modelDelaySeconds=(run.end-(run.zero+leg.arrive)).toDouble(),
+                modelSectionFraction=(run.target?:1.0).coerceIn(0.0,1.0),
                 basis=when {
                     point!=null->"沿线定点推算"
                     motion==null->"仅到发时刻"

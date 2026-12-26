@@ -1,8 +1,8 @@
 """Train a small ridge-regression correction for RailAlert ETA forecasts.
 
 Input CSV requires run_id,issued_at,last_observed_at,predicted_at,baseline_at,
-actual_at,distance_m,speed_mps,planned_delay_s. Keep one actual outcome per
-run in the holdout decision; repeated forecasts are grouped by run_id.
+actual_at,planned_delay_s,train_number. Rows are paired historical station
+departure/arrival observations; repeated segments stay grouped by run_id.
 """
 import argparse
 import csv
@@ -12,10 +12,9 @@ import math
 import os
 import statistics
 from collections import defaultdict
-from zoneinfo import ZoneInfo
 
-FEATURES = ["bias", "distance_10km", "speed_50mps", "delay_10min",
-            "lead_10min", "hour_sin", "hour_cos"]
+FEATURES = ["bias", "delay_10min", "lead_10min", "hour_sin", "hour_cos",
+            "high_speed_prefix", "conventional_prefix"]
 
 
 def stamp(value):
@@ -32,15 +31,17 @@ def load(stream):
             stamp(row[k]) for k in ("issued_at", "last_observed_at", "predicted_at", "baseline_at", "actual_at"))
         if not row["run_id"].strip() or observed > issued or issued >= actual:
             raise ValueError("invalid run id or timestamp ordering")
-        distance, speed, delay = (float(row[k]) for k in ("distance_m", "speed_mps", "planned_delay_s"))
-        if not all(math.isfinite(x) for x in (distance, speed, delay)) or distance < 0 or speed < 0:
-            raise ValueError("distance and speed must be finite and non-negative; delay finite")
-        local = issued.astimezone(ZoneInfo("Asia/Shanghai"))
+        delay = float(row["planned_delay_s"])
+        if not math.isfinite(delay) or not row["train_number"].strip():
+            raise ValueError("planned delay must be finite and train_number non-empty")
+        local = issued.astimezone(dt.timezone(dt.timedelta(hours=8)))
         hour = local.hour + local.minute / 60 + local.second / 3600
-        rows.append({"run": row["run_id"].strip(), "issued": issued,
-                     "x": [1.0, distance / 10000, speed / 50, delay / 600,
-                           (baseline - issued).total_seconds() / 600,
-                           math.sin(2 * math.pi * hour / 24), math.cos(2 * math.pi * hour / 24)],
+        lead = (baseline - issued).total_seconds()
+        prefix = row["train_number"].strip().upper()[:1]
+        rows.append({"run": row.get("group_id", "").strip() or row["run_id"].strip(), "issued": issued,
+                     "x": [1.0, delay / 600, lead / 600,
+                           math.sin(2 * math.pi * hour / 24), math.cos(2 * math.pi * hour / 24),
+                           float(prefix in "GCD"), float(prefix in "ZTKVNY")],
                      "y": (actual - baseline).total_seconds(),
                      "baseline_error": (baseline - actual).total_seconds()})
     return rows
@@ -83,6 +84,15 @@ def mae(values):
     return statistics.mean(abs(v) for v in values)
 
 
+def raw_prediction(weights, row):
+    return sum(w * x for w, x in zip(weights, row["x"]))
+
+
+def gated_prediction(weights, row, threshold, limit=300.0):
+    value = max(-limit, min(limit, raw_prediction(weights, row)))
+    return value if abs(value) >= threshold else 0.0
+
+
 def train(rows, ridge=10.0):
     groups = defaultdict(list)
     for row in rows:
@@ -90,20 +100,41 @@ def train(rows, ridge=10.0):
     ordered = sorted(groups.values(), key=lambda group: min(r["issued"] for r in group))
     if len(ordered) < 12:
         raise ValueError("need at least 12 independent train runs for a chronological holdout")
-    split = max(1, int(len(ordered) * .7))
-    train_rows = [r for group in ordered[:split] for r in group]
-    test_rows = [r for group in ordered[split:] for r in group]
+    train_end = max(1, int(len(ordered) * .6))
+    validation_end = max(train_end + 1, int(len(ordered) * .8))
+    train_groups = ordered[:train_end]
+    validation_groups = ordered[train_end:validation_end]
+    test_groups = ordered[validation_end:]
+    if not validation_groups or not test_groups:
+        raise ValueError("not enough independent runs for chronological train/validation/test")
+    validation = [r for group in validation_groups for r in group]
+    test_rows = [r for group in test_groups for r in group]
+    validation_start = min(r["issued"] for r in validation)
     test_start = min(r["issued"] for r in test_rows)
-    train_rows = [r for r in train_rows if r["issued"] < test_start]
+    train_rows = [r for group in train_groups for r in group if r["issued"] < validation_start]
+    validation = [r for r in validation if r["issued"] < test_start]
     weights = fit(train_rows, ridge)
-    errors = [r["y"] - sum(w * x for w, x in zip(weights, r["x"])) for r in test_rows]
+    thresholds = (0.0, 30.0, 60.0, 90.0, 120.0, 150.0, 180.0, 210.0, 240.0, 270.0)
+    validation_baseline = mae([r["baseline_error"] for r in validation])
+    threshold = min(thresholds, key=lambda t: mae([
+        r["y"] - gated_prediction(weights, r, t) for r in validation]))
+    validation_corrected = mae([r["y"] - gated_prediction(weights, r, threshold) for r in validation])
+    if validation_corrected >= validation_baseline:
+        raise ValueError("validation did not support a useful correction; refusing to emit a model")
+
+    final_rows = [r for group in ordered[:validation_end] for r in group if r["issued"] < test_start]
+    weights = fit(final_rows, ridge)
+    errors = [r["y"] - gated_prediction(weights, r, threshold) for r in test_rows]
     baseline = [r["baseline_error"] for r in test_rows]
     before, after = mae(baseline), mae(errors)
     if after >= before:
-        raise ValueError(f"holdout failed: corrected MAE {after:.1f}s is not below baseline {before:.1f}s")
+        raise ValueError(f"final holdout failed: corrected MAE {after:.1f}s is not below baseline {before:.1f}s")
     model = {"schema": 1, "feature_names": FEATURES, "weights": weights,
-             "max_correction_s": 300.0, "runs": len({r["run"] for r in train_rows}),
+             "max_correction_s": 300.0, "min_correction_s": threshold,
+             "runs": len({r["run"] for r in final_rows}),
              "holdout_runs": len({r["run"] for r in test_rows}),
+             "validation_baseline_mae_s": validation_baseline,
+             "validation_corrected_mae_s": validation_corrected,
              "baseline_mae_s": before, "corrected_mae_s": after}
     return model
 
@@ -124,4 +155,5 @@ if __name__ == "__main__":
     with open(args.output, "w", encoding="utf-8") as stream:
         json.dump(model, stream, ensure_ascii=False, indent=2)
         stream.write("\n")
-    print(json.dumps({k: model[k] for k in ("runs", "holdout_runs", "baseline_mae_s", "corrected_mae_s")}, indent=2))
+    print(json.dumps({k: model[k] for k in ("runs", "holdout_runs", "validation_baseline_mae_s",
+        "validation_corrected_mae_s", "baseline_mae_s", "corrected_mae_s", "min_correction_s")}, indent=2))
