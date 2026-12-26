@@ -21,7 +21,7 @@
 北京南 VNP 样本返回 502 条，其中 502 条的 train_style 非空，498 条的 jiaolu_train_style 非空。北京 BJP 样本中 train_style 有 92 条非空。样本统计不代表全国覆盖率。
 
 - train_style 常见 CR400BF 等动车组标识，也可能包含普速机车担当型号。按车次、车站运营日期和站码精确匹配后作为当日担当车型；跨午夜区间查询时不能把本站日期误当成列车始发服务日。
-- jiaolu_train_style 可为 25G、25GDC600V 等客车车体标识，不能据此确认本务机车。V1559 的北京样本只有 25G，train_style 为空；这种情况下显示车体参考型，不推断 SS9G 或其他机车。
+- jiaolu_train_style 可为 25G、25GDC600V 等客车编组标识，不能据此确认本务机车。V1559 的北京样本只有 25G，train_style 为空；主屏显示“车厢编组 25G”，不把它当作机车型号。
 - jiaolu_train 包含交路车次、起终站和时刻，可能包含多趟车。字段不能证明当前车辆位置。
 - update_arrive_time、update_start_time 有时等于图定时刻。未验证为实测到发前，不将其作为实时位置或晚点修正。
 - base_datetime 是响应中的时间字段，不能代替每趟车的观测时间。
@@ -38,6 +38,6 @@ V1559 在 2026-12-22 的国铁吉讯响应中，北京至四合永的 miles 为 
 
 # 12306 车次详情车型接口
 
-2026-12-26 对公开小程序接口 `POST https://mobile.12306.cn/wxxcx/wechat/main/travelServiceQrcodeTrainInfo` 做无密钥探测，参数为 `trainCode` 和 `startDay`。G123 当日详情返回 `train_style=CR400AF-S`；Z225 返回空 `train_style`、`jiaolu_train_style=25TAC380V`。因此直接 `train_style` 作为当天车型，交路车体只作为参考编组显示。请求按车次和始发服务日缓存，异常或空结果不影响其他车型来源。
+2026-12-26 对公开小程序接口 `POST https://mobile.12306.cn/wxxcx/wechat/main/travelServiceQrcodeTrainInfo` 做无密钥探测，参数为 `trainCode` 和 `startDay`。G123 当日详情返回 `train_style=CR400AF-S`；Z225 返回空 `train_style`、`jiaolu_train_style=25TAC380V`。因此直接 `train_style` 作为当天担当车型；`jiaolu_train_style` 标成“车厢编组”，说明它描述客车编组，不等同牵引机车担当。请求按车次和始发服务日缓存，异常或空结果不影响其他车型来源。
 
 公开实现也使用该接口读取普通列车车次详情和编组信息：[nonebot-plugin-railwaytools](https://github.com/leaf2006/nonebot-plugin-railwaytools/blob/main/nonebot_plugin_railwaytools/train_info.py)。接口是未公开承诺 SLA 的 12306 小程序接口，响应结构和可访问性可能变化。

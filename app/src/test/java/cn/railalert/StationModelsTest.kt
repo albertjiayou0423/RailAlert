@@ -10,7 +10,7 @@ class StationModelsTest {
         val key=ModelKey("G123","2026-12-22")
         val result=StationModels.parse(body,key,"BJP")!!
         assertEquals("CR400BF",result.model)
-        assertTrue(result.reference)
+        assertFalse(result.reference)
         assertNull(StationModels.parse(body,key,"VNP"))
         assertNull(StationModels.parse(body,ModelKey("G123","2026-12-21"),"BJP"))
     }

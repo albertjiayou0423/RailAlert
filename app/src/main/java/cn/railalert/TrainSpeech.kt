@@ -42,3 +42,13 @@ fun validModel(value:String?):String? = value?.trim()?.takeIf {
 fun displayTrainModel(value:String?):String = value.orEmpty().trim()
     .replace('_',' ')
     .replace(Regex("\\s+")," ")
+
+fun displayModelLabel(record:ModelRecord?,fallback:String?):String {
+    if(record==null) return displayTrainModel(fallback).ifBlank { "--" }
+    val model=displayTrainModel(record.model)
+    return when {
+        record.source in setOf("12306 交路车体","12306 车次编组")->"车厢编组 $model"
+        record.reference->"时刻表参考 $model"
+        else->model
+    }
+}

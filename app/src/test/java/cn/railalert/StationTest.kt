@@ -36,9 +36,11 @@ class StationTest {
         val event=StationBoard("观测",listOf(Segment("A","G1",setOf("20261220"),"前站",0,120,null,"schedule")),day)
             .events(now).single()
         assertEquals(110.0,event.estimatedArrivalTime!!-now,.001)
-        assertNull(event.progress)
-        assertNull(event.remainingDistance)
-        assertEquals("仅到发时刻",event.basis)
+        assertNotNull(event.progress)
+        assertNotNull(event.remainingDistance)
+        assertTrue(event.train.speedMetersPerSecond>0.0)
+        assertTrue(event.markerEstimated)
+        assertEquals("按图定时长和车次速度等级估算区间距离",event.basis)
     }
     @Test fun versionedStationChanges(){
         val date=LocalDate.of(2026,12,20)

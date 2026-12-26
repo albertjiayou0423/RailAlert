@@ -127,6 +127,25 @@ class TerminalTest {
         }
         assertEquals(Page.AUDIO,s.page)
     }
+    @Test fun speechLanguageRatePitchAndInstalledVoices(){
+        Thread.sleep(13000)
+        assertTrue("已枚举音色：${s.chineseVoices} / ${s.englishVoices}",s.chineseVoices.size>1 || s.englishVoices.size>1 ||
+            s.chineseVoices.firstOrNull()?.startsWith("无离线")==true ||
+            s.englishVoices.firstOrNull()?.startsWith("无离线")==true ||
+            s.chineseVoices.firstOrNull()?.contains("暂不可用")==true)
+        assertTrue(s.chineseVoices.isNotEmpty())
+        assertTrue(s.englishVoices.isNotEmpty())
+        val cnIndex=if(s.chineseVoices.size>1) 1 else 0
+        val enIndex=if(s.englishVoices.size>1) 1 else 0
+        change("voiceCn",cnIndex)
+        change("voiceEn",enIndex)
+        change("speechLanguage",1)
+        change("speechRate",125)
+        change("speechPitch",110)
+        rule.waitUntil(5000){s.value("speechLanguage")==1 && s.value("speechRate")==125 && s.value("speechPitch")==110}
+        assertEquals(cnIndex,s.value("voiceCn"))
+        assertEquals(enIndex,s.value("voiceEn"))
+    }
     @Test fun feedbackHasOneSlotAndClearsOnNavigation(){
         rule.runOnIdle {vm.send(Action.Open(Page.SYSTEM))}
         change("erase")

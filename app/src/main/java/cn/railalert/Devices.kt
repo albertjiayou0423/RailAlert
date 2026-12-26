@@ -65,9 +65,12 @@ class Devices(private val ctx:Context,private val error:(String)->Unit,
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     private var player:AudioTrack?=null
     private val handler=Handler(Looper.getMainLooper())
+    private val voiceScope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var tts:TextToSpeech?=null
     private var ready=false
     private var pendingSpeech:(()->Unit)?=null
+    private var voiceProbeStarted=false
+    @Volatile private var voiceProbeComplete=false
     private val sounds=mutableMapOf<Chime,ShortArray>()
     private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attr).setOnAudioFocusChangeListener { if(it<0) stopSound() }.build()
@@ -79,31 +82,57 @@ class Devices(private val ctx:Context,private val error:(String)->Unit,
     @Volatile private var level="关闭"
     fun prepareSpeech(){
         if(tts!=null) return
+        voiceChoices(listOf("正在读取中文音色"),listOf("正在读取英文音色"))
+        if(!voiceProbeStarted){
+            voiceProbeStarted=true
+            var attempts=0
+            val probe=object:Runnable {
+                override fun run(){
+                    val engine=tts?:return
+                    voiceScope.launch {
+                        val available=runCatching { engine.voices?.toList().orEmpty() }.getOrNull().orEmpty()
+                        if(available.isNotEmpty()) handler.post { publishVoiceChoices(available) }
+                    }
+                    attempts++
+                    if(attempts<20 && !voiceProbeComplete) handler.postDelayed(this,1000)
+                }
+            }
+            handler.postDelayed(probe,500)
+            handler.postDelayed({
+                if(!voiceProbeComplete){
+                    voiceProbeComplete=true
+                    voiceChoices(listOf("暂不可用 · 检查系统语音"),listOf("暂不可用 · 检查系统语音"))
+                }
+            },12_000)
+        }
         tts=TextToSpeech(ctx.applicationContext){ code->handler.post {
             val engine=tts?:return@post
-            fun voices(language:String)=engine.voices?.filter {
-                it.locale.language==language && !it.isNetworkConnectionRequired
-            }?.sortedWith(compareBy<Voice>({
-                when {
-                    language=="zh" && it.locale.country=="CN"->0
-                    language=="en" && it.locale.country=="US"->0
-                    language=="en" && it.locale.country=="GB"->1
-                    else->2
-                }
-            },{it.name})).orEmpty().take(4)
-            val zh=voices("zh")
-            val en=voices("en")
-            fun labels(language:String,items:List<Voice>)=if(items.isEmpty()) listOf("无离线${if(language=="zh") "中文" else "英文"}音色")
-                else listOf("自动")+items.mapIndexed { i,v->
-                    "音色 ${i+1} · ${v.locale.getDisplayName(Locale.SIMPLIFIED_CHINESE)}"
-                }
-            voiceChoices(labels("zh",zh),labels("en",en))
+            publishVoiceChoices(engine.voices?.toList().orEmpty())
+            val zh=offlineVoices(engine.voices?.toList().orEmpty(),"zh")
             val offline=zh.firstOrNull()
             ready=code==TextToSpeech.SUCCESS && offline!=null
             if(ready){engine.voice=offline;engine.setAudioAttributes(attr)}
             pendingSpeech?.invoke()
             pendingSpeech=null
         } }
+    }
+    private fun offlineVoices(all:List<Voice>,language:String)=all.filter {
+        it.locale.language==language && !it.isNetworkConnectionRequired
+    }.sortedWith(compareBy<Voice>({
+        when {
+            language=="zh" && it.locale.country=="CN"->0
+            language=="en" && it.locale.country=="US"->0
+            language=="en" && it.locale.country=="GB"->1
+            else->2
+        }
+    },{it.name})).take(4)
+    private fun publishVoiceChoices(all:List<Voice>){
+        if(all.isNotEmpty()) voiceProbeComplete=true
+        fun labels(language:String,items:List<Voice>)=if(items.isEmpty()) listOf("无离线${if(language=="zh") "中文" else "英文"}音色")
+            else listOf("自动")+items.mapIndexed { i,v->
+                "音色 ${i+1} · ${v.locale.getDisplayName(Locale.SIMPLIFIED_CHINESE)}"
+            }
+        voiceChoices(labels("zh",offlineVoices(all,"zh")),labels("en",offlineVoices(all,"en")))
     }
     fun stopSound(){
         pendingSpeech=null
@@ -251,5 +280,5 @@ class Devices(private val ctx:Context,private val error:(String)->Unit,
             types.map { (k,v)->"$v   "+(values[k]?:if(sm.getDefaultSensor(k)==null)"无硬件" else "关闭") }
     }
     fun pause(){ if(sensors) sensors(); mic?.cancel();stopSound() }
-    fun close(){pause();tts?.shutdown();tts=null}
+    fun close(){pause();voiceScope.cancel();tts?.shutdown();tts=null}
 }

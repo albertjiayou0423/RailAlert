@@ -162,6 +162,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private var walkthroughComplete=false
     private var guideActive=false
     private var guideStep=0
+    private var chineseVoices=listOf("自动")
+    private var englishVoices=listOf("自动")
     private var requestPoint=true
     private var initialized=false
     private var loading:Job?=null
@@ -249,7 +251,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     }
                     tick()
                 }
-                delay(if(foreground) 100 else 400)
+                delay(if(foreground) 1000 else 400)
             }
         }
     }
@@ -260,8 +262,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     }
     fun devices(lines:List<String>){ device=lines }
     fun speechVoices(chinese:List<String>,english:List<String>){
-        state.update { it.copy(chineseVoices=chinese.ifEmpty { listOf("无离线中文音色") },
-            englishVoices=english.ifEmpty { listOf("无离线英文音色") }) }
+        val nextChinese=chinese.ifEmpty { listOf("无离线中文音色") }
+        val nextEnglish=english.ifEmpty { listOf("无离线英文音色") }
+        if(chineseVoices==nextChinese && englishVoices==nextEnglish) return
+        chineseVoices=nextChinese
+        englishVoices=nextEnglish
+        tick()
     }
     private var message:Notice?=null
     private var until=0L
@@ -675,7 +681,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             else -> "本地时刻表"
         }
         val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
-            if(enabled("showModel")) displayTrainModel(modelRecord?.let { (if(it.source=="12306 交路车体" || it.source=="12306 车次编组") "参考车体 " else if(it.reference) "参考 " else "")+it.model }?:train?.model) else "--",train?.trainType?:"--",train?.direction?:"--",
+            if(enabled("showModel")) displayModelLabel(modelRecord,train?.model) else "--",train?.trainType?:"--",train?.direction?:"--",
             effectiveDistance?.let { (if(distanceEstimated) "估算 " else "")+String.format(Locale.ROOT,"%.2f KM",abs(it)/1000) }?:"--",
             shownSpeed.takeIf { train!=null && it.isFinite() && it>=0 }?.let { (if(speedEstimated) "估算 " else "")+"${(it*3.6).roundToInt()} KM/H" }?:"--",
             (if(national) event?.marker?:train?.positionMeters else train?.positionMeters)?.takeIf { it.isFinite() }?.let {
@@ -685,7 +691,13 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),
-            event?.right?:true,if(valid) event?.progress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let { " · ${it.source} "+(if(it.reference) "参考车型" else "${displayTrainModel(it.identifier)} · ${it.date}") }?:""),
+            event?.right?:true,if(valid) event?.progress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let {
+                " · ${it.source}"+(when {
+                    it.source in setOf("12306 交路车体","12306 车次编组")->" · 车厢编组"
+                    it.reference->" · 时刻表参考"
+                    else->" · ${displayTrainModel(it.identifier)} · ${it.date}"
+                })
+            }?:""),
             planned=if(sim()) time(now) else event?.planned?.let(::time)?:"--",
             adjustment=if(sim()) "${clock.rate} ×" else adjustment,
             candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",
@@ -775,6 +787,6 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         }
         state.value=Screen(r,page,prefs+("follow" to if(selector.manual) 1 else 0),info,confirm,pulse,
             if(wall<until) message else null,if(page==Page.DATA) catalogIndex?.stations.orEmpty() else emptyMap(),stationCode,
-            sync!=null,failures>0,templates.toMap(),guideActive,guideStep)
+            sync!=null,failures>0,templates.toMap(),guideActive,guideStep,chineseVoices,englishVoices)
     }
 }

@@ -134,8 +134,10 @@ G,3,24:05,24:05,5000,1,2026-01-02,0"""
     }
     @Test fun unknownAndCancelled(){
         val unknown=LocalTimetableProvider.parse(csv.replace("3000","").toByteArray()).events(midnight).single()
-        assertNull(unknown.progress)
-        assertNull(unknown.remainingDistance)
+        assertNotNull(unknown.progress)
+        assertNotNull(unknown.remainingDistance)
+        assertTrue(unknown.markerEstimated)
+        assertTrue(unknown.train.speedMetersPerSecond>0.0)
         assertEquals(midnight+300,unknown.estimatedArrivalTime!!,.001)
         assertTrue(LocalTimetableProvider.parse(csv.replace("02,0","02,1").toByteArray()).trips.isEmpty())
     }

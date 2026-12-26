@@ -21,15 +21,16 @@ class PredictionBoundsTest {
             assertTrue(t>=bounds.earliest-1e-5 && t<=bounds.latest+1e-5)
         }
     }
-    @Test fun infeasibleCurveDoesNotProduceNanOrCountdown() {
+    @Test fun infeasibleCurveFallsBackToTimeBasedEstimates() {
         val date=LocalDate.of(2026,12,20)
         val board=StationBoard("定位观测",listOf(Segment("A","G123",setOf("20261220"),
             "上站",0,20,75000.0)),date,TrackPoint("X",mapOf("A@20" to .5)))
         val now=date.atStartOfDay(china).toEpochSecond().toDouble()+1
         val e=board.events(now).single()
-        assertNull(e.estimatedArrivalTime)
-        assertNull(e.arrivalWindow)
-        assertNull(e.remainingDistance)
-        assertEquals(Phase.UNAVAILABLE,WarningMachine.state(e,now,3000.0))
+        assertNotNull(e.estimatedArrivalTime)
+        assertNotNull(e.arrivalWindow)
+        assertNotNull(e.remainingDistance)
+        assertTrue(e.train.speedMetersPerSecond.isFinite())
+        assertEquals(Phase.APPROACHING,WarningMachine.state(e,now,3000.0))
     }
 }

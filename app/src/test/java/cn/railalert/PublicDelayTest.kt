@@ -28,7 +28,7 @@ class PublicDelayTest {
         val board=StationBoard("乙",listOf(Segment("1","G1",setOf("20261220"),"甲",86000,87000,12000.0)),day)
         val body="""{"date":"$day","ts":$now,"rev":1,"mode":"full","v":1,"runs":{"G1|2026-12-20":{"s":[["甲",null,1.5,2,"",$now]]}}}"""
         val next=PublicDelay.parse(board,body.byteInputStream(),now)
-        assertEquals(Adjustment(90,90,false,now),next.updates.entries["20261220/G1"])
+        assertEquals(Adjustment(90,90,false,now,arrivalObserved=false),next.updates.entries["20261220/G1"])
         assertEquals("余票网推算",next.events(now.toDouble()).single().dataSource)
     }
     @Test fun capturedFeed(){

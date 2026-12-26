@@ -206,16 +206,32 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
     private data class Run(val leg:Segment,val day:String,val zero:Long,val update:Adjustment?,val target:Double?) {
         val start=zero+leg.depart+(update?.departure?:0)
         val end=zero+leg.arrive+(update?.arrival?:0)
-        val curve=leg.distance?.let { RunningCurve.fit(it,(end-start).toDouble(),leg.number) }
+        val duration=(end-start).toDouble()
+        val candidate=leg.distance?.takeIf { RunningCurve.fit(it,duration,leg.number)!=null }
+        private val nominalSpeed=when {
+            leg.number.startsWith("G")->30.0
+            leg.number.startsWith("D") || leg.number.startsWith("C")->24.0
+            leg.number.startsWith("Z") || leg.number.startsWith("T")->18.0
+            else->13.0
+        }
+        val distance=candidate ?: run {
+            var speed=nominalSpeed
+            var fit:RunningCurve?=null
+            repeat(24){
+                if(fit==null){fit=RunningCurve.fit(duration*speed,duration,leg.number);if(fit==null) speed*=.75}
+            }
+            fit?.length ?: duration*speed
+        }
+        val curve=RunningCurve.fit(distance,duration,leg.number)
         val arrival:Double?=if(target==null) end.toDouble() else curve?.let { start+it.secondsAt(target) }
-        val window=if(target!=null && curve!=null && leg.distance!=null)
-            PredictionBounds.atFraction(leg.distance,(end-start).toDouble(),target,MotionLimits.forService(leg.number))
+        val window=if(target!=null && curve!=null)
+            PredictionBounds.atFraction(distance,duration,target,MotionLimits.forService(leg.number))
                 ?.let { ArrivalWindow(start+it.earliest,start+it.latest) } else null
-        val length=leg.distance?.times(target?:1.0)
+        val length=distance*(target?:1.0)
         val planned=when {
             target==null -> (zero+leg.arrive).toDouble()
             update==null -> arrival
-            else -> leg.distance?.let { RunningCurve.fit(it,(leg.arrive-leg.depart).toDouble(),leg.number) }
+            else -> RunningCurve.fit(distance,(leg.arrive-leg.depart).toDouble(),leg.number)
                 ?.let { zero+leg.depart+it.secondsAt(target) }
         }
     }
@@ -241,13 +257,13 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
             val leg=run.leg
             val curve=run.curve
             val motion=curve?.at(now-run.start)
-            val left=if(curve!=null && motion!=null) (requireNotNull(run.length)-motion.distance).coerceIn(0.0,run.length) else null
+            val left=if(curve!=null && motion!=null) (run.length-motion.distance).coerceIn(0.0,run.length) else null
             val destination=leg.to.ifEmpty { station }
             val route=RailwayLine(leg.from+"-"+destination,leg.ref?.name?:"${leg.from}–$destination 区间")
-            val marker=if(motion!=null && leg.distance!=null) {
+            val marker=if(motion!=null) {
                 val start=leg.ref?.start?.times(1000.0) ?: 0.0
-                val end=leg.ref?.end?.times(1000.0) ?: leg.distance
-                start+(end-start)*motion.distance/leg.distance
+                val end=leg.ref?.end?.times(1000.0) ?: run.distance
+                start+(end-start)*motion.distance/run.distance
             } else null
             val type=passengerTrainType(leg.number)
             val id=leg.id+"@"+run.day+"-"+leg.arrive
@@ -278,6 +294,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
                 basis=when {
                     point!=null->"沿线定点推算"
                     motion==null->"仅到发时刻"
+                    leg.distance==null || leg.method=="time"->"按图定时长和车次速度等级估算区间距离"
                     leg.method=="pair"->"同站对轨迹中位数"
                     leg.method=="mileage"->"站间公里差估算"
                     leg.method=="time"->"按图定时长和车次速度等级估算区间距离"

@@ -192,7 +192,9 @@ object DistanceWarning {
 enum class WarningMode { DISTANCE, TIME }
 object WarningMachine {
     fun state(e:TrainEvent?,now:Double,leadSeconds:Int):Phase =
-        state(e,now,WarningMode.TIME,DistanceWarning.range(2),leadSeconds.toDouble())
+        state(e,now,WarningMode.DISTANCE,leadSeconds.toDouble(),30.0)
+    fun state(e:TrainEvent?,now:Double,leadSeconds:Double):Phase =
+        state(e,now,WarningMode.DISTANCE,leadSeconds,30.0)
     fun state(e:TrainEvent?,now:Double,mode:WarningMode,distanceLead:Double,timeLead:Double):Phase=when {
         e==null->Phase.IDLE
         e.qualityState==Quality.STALE->Phase.DATA_STALE
