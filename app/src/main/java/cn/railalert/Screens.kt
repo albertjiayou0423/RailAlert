@@ -30,25 +30,25 @@ enum class Page(val title:String) {
     HOME("终端"), DETAIL("车次详情"), QUICK("快捷控制"), MENU("设置中心"),
     WORDS("播报文案"), SOUNDS("提示音"), ALERT("预警"), ALERT_MORE("提醒细节"),
     DATA("数据来源"), DATA_MORE("数据管理"), DISPLAY("显示"), AUDIO("声音"),
-    HAPTIC("振动"), INPUT("操作"), SIM("模拟"), DEVICE("设备"),
-    SYSTEM("系统"), DEBUG("诊断")
+    HAPTIC("振动"), INPUT("操作"), SIM("模拟"), DEVICE("设备"), GUIDE("新手引导"),
+    SYSTEM("关于与帮助"), DEBUG("诊断")
 }
 data class SettingsGroup(val title:String,val pages:List<Page>)
 val settingGroups=listOf(
     SettingsGroup("提醒与数据",listOf(Page.ALERT,Page.DATA)),
     SettingsGroup("显示与操作",listOf(Page.DISPLAY,Page.INPUT)),
     SettingsGroup("声音与振动",listOf(Page.AUDIO,Page.HAPTIC)),
-    SettingsGroup("高级",listOf(Page.SIM,Page.DEVICE,Page.SYSTEM,Page.DEBUG))
+    SettingsGroup("帮助与维护",listOf(Page.SYSTEM))
 )
 val categories=settingGroups.flatMap { it.pages }
 val subpageParents=mapOf(
     Page.SOUNDS to Page.AUDIO,Page.WORDS to Page.AUDIO,
-    Page.ALERT_MORE to Page.ALERT,Page.DATA_MORE to Page.DATA
+    Page.ALERT_MORE to Page.ALERT,Page.DATA_MORE to Page.DATA,Page.GUIDE to Page.SYSTEM
 )
 val subpages=subpageParents.keys
 val scenes = listOf("单车接近","上下行交替","双线同时","三线重叠","手动切车","停车重启","列车晚点","数据中断","定位失效")
 data class Field(val key:String,val title:String,val options:List<String> = emptyList(),val initial:Int=0,
-    val range:IntRange?=null,val suffix:String="",val step:Int=1)
+    val range:IntRange?=null,val suffix:String="",val step:Int=1,val optionValues:List<Int>?=null)
 private fun flag(key:String,title:String,on:Boolean=true) = Field(key,title,listOf("关","开"),if(on) 1 else 0)
 private fun pick(key:String,title:String,choices:String,i:Int=0)=Field(key,title,choices.split("|"),i)
 private fun cmd(key:String,title:String)=Field(key,title)
@@ -103,7 +103,8 @@ val pages = mapOf(
     Page.WORDS to
         listOf("60","30","15","5","T60","T30","T15","T5","Pass","Fault","Approach")
             .map { flag("voiceRule"+it,"语音",it in listOf("60","T60","Approach")) },
-    Page.DATA to listOf(pick("source","数据来源","SIM|本地时刻表|授权文件同步|车站推算|定位观测",3),
+    Page.DATA to listOf(Field("source","数据来源",listOf("本地时刻表","授权文件同步","车站推算","定位观测"),
+            initial=3,optionValues=listOf(1,2,3,4)),
         pick("feedMode","推算数据模式","混合模式|余票网直连|仅图定"),
         flag("online","自动更新正晚点"),pick("refreshRate","刷新间隔","5 分钟|10 分钟|15 分钟"),
         flag("showModel","显示车型",true),cmd("point","重新定位观测点"),
@@ -113,7 +114,7 @@ val pages = mapOf(
         cmd("import","导入时刻表 / GTFS"),cmd("clear","清除导入数据")),
     Page.SIM to listOf(Field("scene","演示场景",scenes))+transport,
     Page.DEVICE to listOf(cmd("gps","持续定位 / 停止"),cmd("sensors","实验传感器 / 停止"),cmd("mic","实验音量 / 停止")),
-    Page.SYSTEM to listOf(cmd("erase","清空日志"),cmd("defaults","恢复默认设置")),
+    Page.SYSTEM to listOf(cmd("guide","新手引导"),cmd("defaults","恢复默认设置")),
     Page.DEBUG to listOf("新增列车","多线来车","列车晚点","停车","数据过期","定位失效","网络断开").mapIndexed { i,s->cmd("inject$i","注入 · $s") }+cmd("erase","清空日志")
 )
 val fields = pages.values.flatten().associateBy { it.key }
@@ -124,7 +125,8 @@ data class Screen(val read:Readout=Readout(), val page:Page=Page.HOME,
     val prefs:Map<String,Int> = emptyMap(), val info:List<String> = emptyList(),
     val dialog:Boolean=false, val pulse:Long=0, val notice:Notice?=null,
     val stations:Map<String,String> = emptyMap(),val station:String="",
-    val watching:Boolean=false,val syncFailed:Boolean=false,val templates:Map<String,String> = emptyMap()) {
+    val watching:Boolean=false,val syncFailed:Boolean=false,val templates:Map<String,String> = emptyMap(),
+    val guideFirstRun:Boolean=false) {
     fun value(key:String)=prefs[key]?:fields.getValue(key).initial
 }
 sealed interface Action {

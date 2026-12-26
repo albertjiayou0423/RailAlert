@@ -158,6 +158,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private val settingsWrites=Channel<SettingsSnapshot>(Channel.CONFLATED)
     private var settingsRevision=0L
     private var settingsStatus="正在读取设置"
+    private var guideSeen=false
     private var requestPoint=true
     private var initialized=false
     private var loading:Job?=null
@@ -179,6 +180,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                             p.clear()
                             p[booleanPreferencesKey("pointModeReady")]=true
                             p[booleanPreferencesKey("numericScaleV1")]=true
+                            p[booleanPreferencesKey("guideSeen")]=guideSeen
                             p[stationKey]=snapshot.station
                             snapshot.words.forEach { (k,v)->p[stringPreferencesKey("voice_"+k)]=v }
                             snapshot.values.forEach { (k,v)->p[intPreferencesKey(k)]=v }
@@ -203,9 +205,11 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 emit(emptyPreferences())
             }.first()
             settingsStatus=if(readFailed) "读取设置失败，当前使用默认值" else "已读取本地设置"
+            guideSeen=data[booleanPreferencesKey("guideSeen")] ?: false
+            if(!guideSeen) page=Page.GUIDE
             templateKeys.forEach { k->data[stringPreferencesKey("voice_"+k)]?.let { templates[k]=it } }
             fields.forEach { (k,f)->data[intPreferencesKey(k)]?.takeIf {
-                f.range?.contains(it) ?: (it in f.options.indices)
+                f.range?.contains(it) ?: (f.optionValues?.contains(it) ?: (it in f.options.indices))
             }?.let { prefs[k]=it } }
             if(data[booleanPreferencesKey("numericScaleV1")]!=true) {
                 prefs["level"]=((data[intPreferencesKey("level")]?:4).coerceIn(0,10))*10
@@ -401,6 +405,8 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     "words"->page=Page.WORDS
                     "alertMore"->page=Page.ALERT_MORE
                     "dataMore"->page=Page.DATA_MORE
+                    "guide"->page=Page.GUIDE
+                    "guideDone"->{guideSeen=true;page=Page.HOME;save()}
                     "playAlert"->{commands.trySend(Cue("playAlert",chime=Chime.entries[(setting("previewSound")).coerceIn(0,7)]))}
                     "unlock"->locked=false
                     "lock"->{ locked=true;page=Page.HOME }
@@ -688,7 +694,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             sounded=true
         }
         val info=when(page) {
-            Page.SYSTEM->listOf("RailAlert   0.9.2-alpha     运行 ${formatTime((wall-began)/1000.0)}",settingsStatus,"错误日志 · ${errors.size}")+errors
+            Page.SYSTEM->listOf("RailAlert   0.9.2-alpha",settingsStatus)
             Page.HAPTIC->listOf("振动硬件 · "+(device.getOrNull(2)?.substringAfter("振动 ")?.substringBefore("   ")?:"检测中"))
             Page.DEVICE->device
             Page.DATA,Page.DATA_MORE->when(setting("source")){
@@ -709,6 +715,6 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         }
         state.value=Screen(r,page,prefs+("follow" to if(selector.manual) 1 else 0),info,confirm,pulse,
             if(wall<until) message else null,if(page==Page.DATA) catalogIndex?.stations.orEmpty() else emptyMap(),stationCode,
-            sync!=null,failures>0,templates.toMap())
+            sync!=null,failures>0,templates.toMap(),!guideSeen)
     }
 }

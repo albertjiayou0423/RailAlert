@@ -55,7 +55,8 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
             } else {
                 Column(Modifier.fillMaxSize()) {
                     Header(s,wide,send)
-                    if(page==Page.QUICK) Quick(s,wide,send)
+                    if(page==Page.GUIDE) GuideContent(Modifier.weight(1f),s,send)
+                    else if(page==Page.QUICK) Quick(s,wide,send)
                     else Row(Modifier.weight(1f)) {
                         val selected=if(wide && page==Page.MENU) Page.ALERT else page
                         if(wide || page==Page.MENU) {
@@ -164,6 +165,37 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
 }
 
 @Composable
+private fun GuideContent(modifier:Modifier,s:Screen,send:Send) {
+    Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter) {
+    Column(Modifier.fillMaxWidth().widthIn(max=760.dp).verticalScroll(rememberScrollState())
+        .padding(horizontal=18.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("快速了解 RailAlert",color=P.white,fontSize=22.sp,fontWeight=FontWeight.Bold)
+        Text("按下面几步选择数据、读懂估算值并设置提醒。",color=quiet,fontSize=14.sp)
+        val steps=listOf(
+            "选择观测方式" to "车站推算适合查看站点班次；线路旁观测请选择定位观测，并在铁路附近设定观测点。",
+            "区分数据与估算" to "车次、速度、公里标和通过时间取决于当前数据源。详情标为“参考”的车型不是当天实测；显示“未提供”或“--”表示没有可靠数据，不会补造。",
+            "设置提醒" to "距离模式按沿线剩余距离触发，时间模式按预计到达时间触发。声音、语音、振动和视觉提醒可分别调整。",
+            "注意安全" to "本应用不是列车探测器或铁路安全防护设备。只在合法公共区域观测，绝不进入或穿越铁路。"
+        )
+        steps.forEachIndexed { index,(title,body)->
+            Column(Modifier.fillMaxWidth().background(surface,RectangleShape)
+                .border(1.dp,hair,RectangleShape).padding(horizontal=14.dp,vertical=11.dp)) {
+                Text("0${index+1}  $title",color=if(index==3) P.amber else P.cyan,
+                    fontSize=15.sp,fontWeight=FontWeight.Bold)
+                Text(body,Modifier.padding(top=5.dp),color=P.white,fontSize=14.sp,lineHeight=20.sp)
+            }
+        }
+        if(s.guideFirstRun) Row(Modifier.fillMaxWidth().padding(top=4.dp),
+            horizontalArrangement=Arrangement.End) {
+            Text("开始使用",Modifier.background(P.cyan,RectangleShape).clickable {
+                send(Action.Change("guideDone"))
+            }.padding(horizontal=18.dp,vertical=11.dp),color=P.ink,fontSize=15.sp,fontWeight=FontWeight.Bold)
+        }
+    }
+    }
+}
+
+@Composable
 private fun AlertModes(s:Screen,send:Send) {
     val distance=fields.getValue("lead").options[s.value("lead")]
     val timing=fields.getValue("timeLead").options[s.value("timeLead")]
@@ -213,7 +245,8 @@ private fun Header(s:Screen,wide:Boolean,send:Send) {
                 }
             }
         }
-        Text(if(parent!=null) "返回${parent.title}" else if(!wide && s.page in categories)"返回设置" else "返回终端",
+        val firstGuide=s.page==Page.GUIDE && s.guideFirstRun
+        if(!firstGuide) Text(if(parent!=null) "返回${parent.title}" else if(!wide && s.page in categories)"返回设置" else "返回终端",
             Modifier.clickable { send(Action.Back) }.padding(vertical=12.dp),color=P.cyan,fontSize=P.label)
     }
     HorizontalDivider(color=hair)
@@ -293,6 +326,11 @@ private fun BoxScope.Detail(r:Readout,wide:Boolean) {
                 }
             }
         }
+        val unavailableFields=cells.filter { it.second in setOf("--","--:--") }.map { it.first }
+        if(!missing && unavailableFields.isNotEmpty())
+            Text("未提供：${unavailableFields.joinToString("、")} · 当前数据源无法确认",
+                Modifier.padding(horizontal=12.dp,vertical=5.dp),color=quiet,fontSize=P.small,
+                maxLines=2,overflow=TextOverflow.Ellipsis)
         if(r.window.isNotBlank()) Text("条件界限 ${r.window} · 固定到发时刻与假设限值",
             Modifier.padding(horizontal=12.dp,vertical=4.dp),color=quiet,fontSize=P.small,maxLines=2)
         Row(Modifier.fillMaxWidth().background(active).padding(horizontal=12.dp,vertical=8.dp)){
@@ -331,6 +369,7 @@ private fun Chevron(expanded:Boolean?=null) {
 @Composable
 private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
     val i=f.range?.let { s.value(f.key).coerceIn(it) }
+        ?:f.optionValues?.indexOf(s.value(f.key))?.takeIf { it>=0 }
         ?:if(f.options.isEmpty()) 0 else s.value(f.key)
     val binary=f.options==listOf("关","开")
     var expanded by remember(f.key) { mutableStateOf(false) }
@@ -342,7 +381,7 @@ private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
         "pause"->if(s.read.paused)"恢复模拟" else "暂停模拟"
         else->f.title
     }
-    fun choose(j:Int){ expanded=false;send(Action.Change(f.key,j)) }
+    fun choose(j:Int){ expanded=false;send(Action.Change(f.key,f.optionValues?.getOrNull(j)?:j)) }
     val tap=when {
         f.key=="play" || f.key=="level" || f.range!=null->Modifier
         else->Modifier.semantics {
