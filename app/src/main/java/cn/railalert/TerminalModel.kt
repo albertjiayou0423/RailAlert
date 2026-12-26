@@ -511,17 +511,18 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         }
         modelQuery=viewModelScope.launch {
             val record=try { withContext(Dispatchers.IO){
-                val recorded=TrainModels.fetchWithFallback(key)
-                if(recorded!=null && !recorded.reference) return@withContext recorded
                 val official=if(station!=null && stationDay!=null)
                     runCatching { StationModels.fetch(key,station,stationDay) }.getOrNull() else null
+                if(official!=null && !official.reference) return@withContext official
+                val recorded=TrainModels.fetchWithFallback(key)
+                if(recorded!=null && !recorded.reference) return@withContext recorded
                 if(official!=null) return@withContext official
-                if(leg!=null && key.number.firstOrNull() in listOf('V','N','Z','Y')){
+                if(leg!=null){
                     val from=catalogIndex?.stations?.entries?.singleOrNull { it.value==leg.from }?.key
                     if(from!=null){
-                        val day=java.time.LocalDate.parse(key.day).plusDays(leg.depart/86400L)
-                        val prior=runCatching { StationModels.fetch(key,from,
-                            day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)) }.getOrNull()
+                        val day=java.time.LocalDate.parse(key.day).plusDays(Math.floorDiv(leg.depart,86400).toLong())
+                            .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                        val prior=runCatching { StationModels.fetch(key,from,day) }.getOrNull()
                         if(prior!=null) return@withContext prior
                     }
                 }
@@ -594,8 +595,9 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val mode=if(selector.manual && index>=0) "MANUAL ${index+1}/${events.size}" else "AUTO"
         val valid=phase !in listOf(Phase.UNAVAILABLE,Phase.DATA_STALE,Phase.IDLE)
         val train=event?.train
+        val missingOrCoach=train?.model=="--" || train?.model?.matches(Regex("25[A-Z][A-Z0-9-]*"))==true
         val modelKey=if(national && event!=null && event.serviceDate.isNotBlank() &&
-            enabled("showModel") && enabled("online") && train?.model=="--")
+            enabled("showModel") && enabled("online") && missingOrCoach)
             runCatching { ModelKey(train.trainNumber,java.time.LocalDate.parse(event.serviceDate,
                 java.time.format.DateTimeFormatter.BASIC_ISO_DATE).toString()) }.getOrNull() else null
         if(foreground && modelKey!=null && event!=null) lookupModel(modelKey,event)

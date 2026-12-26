@@ -11,8 +11,9 @@ data class ModelRecord(val model:String,val identifier:String,val date:String,
     val source:String="rail.re",val reference:Boolean=false)
 
 object TrainModels {
-    private val identifier=Regex("^(CR[H]?\\d+[A-Z-]+)(\\d{4,5})$")
-    private val separated=Regex("^(CR[H]?\\d+[A-Z0-9-]*?)-(\\d{4,5})$")
+    private val modelFamily="(?:CRH?\\d+[A-Z][A-Z0-9-]*|HXD\\d+[A-Z][A-Z0-9-]*|HXN\\d+[A-Z][A-Z0-9-]*|SS\\d+[A-Z-]*|DF\\d+[A-Z-]*|FXD\\d+[A-Z-]*|ND\\d+[A-Z-]*|NJ\\d+[A-Z-]*)"
+    private val identifier=Regex("^($modelFamily)(\\d{4,5})$")
+    private val separated=Regex("^($modelFamily)-(\\d{4,5})$")
     private fun modelOf(code:String):String? =
         separated.matchEntire(code)?.groupValues?.get(1)?:identifier.matchEntire(code)?.groupValues?.get(1)
 
@@ -86,7 +87,7 @@ object TrainModels {
             val number=obj["train_no"]?.takeIf { it.isJsonPrimitive }?.asString
             val emu=obj["emu_no"]?.takeIf { it.isJsonPrimitive }?.asString
             if(date!=key.day || number!=key.number || emu==null) return@mapNotNull null
-            val model=identifier.matchEntire(emu)?.groupValues?.get(1)?:return@mapNotNull null
+            val model=modelOf(emu)?:return@mapNotNull null
             ModelRecord(model,emu,date)
         }.distinct()
         return matches.singleOrNull()

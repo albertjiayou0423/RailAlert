@@ -20,8 +20,8 @@
 
 北京南 VNP 样本返回 502 条，其中 502 条的 train_style 非空，498 条的 jiaolu_train_style 非空。北京 BJP 样本中 train_style 有 92 条非空。样本统计不代表全国覆盖率。
 
-- train_style 常见 CR400BF 等动车组标识，按车次、始发服务日和站码匹配后标为参考车型。
-- jiaolu_train_style 可为 25G、25GDC600V 等客车车体标识，不能据此确认本务机车。V1559 的北京样本只有 25G，train_style 为空。
+- train_style 常见 CR400BF 等动车组标识，也可能包含普速机车担当型号。按车次、车站运营日期和站码精确匹配后作为当日担当车型；跨午夜区间查询时不能把本站日期误当成列车始发服务日。
+- jiaolu_train_style 可为 25G、25GDC600V 等客车车体标识，不能据此确认本务机车。V1559 的北京样本只有 25G，train_style 为空；这种情况下显示车体参考型，不推断 SS9G 或其他机车。
 - jiaolu_train 包含交路车次、起终站和时刻，可能包含多趟车。字段不能证明当前车辆位置。
 - update_arrive_time、update_start_time 有时等于图定时刻。未验证为实测到发前，不将其作为实时位置或晚点修正。
 - base_datetime 是响应中的时间字段，不能代替每趟车的观测时间。

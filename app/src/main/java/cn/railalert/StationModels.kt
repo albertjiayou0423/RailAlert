@@ -10,7 +10,9 @@ import javax.net.ssl.HttpsURLConnection
 object StationModels {
     private val cache=linkedMapOf<String,Pair<Long,String>>()
     private var lastRequest=0L
-    fun parse(body:String, key:ModelKey, station:String):ModelRecord? {
+    fun parse(body:String, key:ModelKey, station:String,
+        stationDay:String=key.day.replace("-","")):ModelRecord? {
+        require(stationDay.matches(Regex("\\d{8}")))
         val root=JsonParser.parseString(body).asJsonObject
         if(root["status"]?.asBoolean!=true) return null
         val rows=root["data"]?.takeIf { it.isJsonArray }?.asJsonArray?:return null
@@ -18,13 +20,17 @@ object StationModels {
             val row=item.takeIf { it.isJsonObject }?.asJsonObject?:return@mapNotNull null
             fun value(name:String)=row[name]?.takeIf { it.isJsonPrimitive }?.asString
             if(value("station_train_code")!=key.number || value("station_telecode")!=station ||
-                value("start_train_date")!=key.day.replace("-","")) return@mapNotNull null
-            val model=validModel(value("train_style"))?:run {
-                val coach=validModel(value("jiaolu_train_style"))
-                    ?.takeIf { it.matches(Regex("25[A-Z][A-Z0-9-]*")) }?:return@mapNotNull null
-                return@mapNotNull ModelRecord(coach,"",key.day,"12306 交路车体",true)
+                value("start_train_date")!=stationDay) return@mapNotNull null
+            val trainStyle=validModel(value("train_style"))
+            val coachPattern=Regex("25[A-Z][A-Z0-9-]*")
+            val direct=trainStyle?.takeUnless { it.matches(coachPattern) }
+            val coach=listOfNotNull(trainStyle,validModel(value("jiaolu_train_style")))
+                .firstOrNull { it.matches(coachPattern) }
+            when {
+                direct!=null->ModelRecord(direct,"",key.day,"12306 车站大屏")
+                coach!=null->ModelRecord(coach,"",key.day,"12306 交路车体",true)
+                else->null
             }
-            ModelRecord(model,"",key.day,"12306 车站大屏",true)
         }.distinct().singleOrNull()
     }
 
@@ -32,7 +38,7 @@ object StationModels {
         require(station.matches(Regex("[A-Z]{3}")) && stationDay.matches(Regex("\\d{8}")))
         val cacheKey="$station/$stationDay"
         fun now()=System.nanoTime()/1_000_000
-        cache[cacheKey]?.takeIf { now()-it.first<300000 }?.let { return parse(it.second,key,station) }
+        cache[cacheKey]?.takeIf { now()-it.first<300000 }?.let { return parse(it.second,key,station,stationDay) }
         val wait=5000-(now()-lastRequest)
         if(wait>0) Thread.sleep(wait)
         lastRequest=now()
@@ -48,7 +54,7 @@ object StationModels {
             val body=bytes.decodeToString()
             if(cache.size>=3) cache.remove(cache.keys.first())
             cache[cacheKey]=now() to body
-            return parse(body,key,station)
+            return parse(body,key,station,stationDay)
         } finally { conn.disconnect() }
     }
 }
