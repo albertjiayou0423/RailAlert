@@ -30,6 +30,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     private var table:LocalTimetableProvider?=null
     private var catalogIndex:StationIndex?=null
     private var board:StationBoard?=null
+    private val etaModel by lazy { EtaResidualModel.load(app) }
     private var stationCode="VNP"
     private val stationKey=stringPreferencesKey("station")
     private var boardJob:Job?=null
@@ -574,7 +575,13 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         val selected=if(national && !watching && setting("feedMode")==1)
             raw.filter { it.qualityState==Quality.DELAY_ADJUSTED && it.dataSource=="余票网推算" }
             else raw
-        events=manager.candidates(selected,now)
+        val withEtaCorrection=if(sim()) selected else etaModel?.let { model -> selected.map { event ->
+            val correction=model.correction(event,now)
+            if(correction==0.0 || event.estimatedArrivalTime==null) event else event.copy(
+                estimatedArrivalTime=event.estimatedArrivalTime+correction,
+                basis=event.basis+" · ETA轻量模型")
+        } }?:selected
+        events=manager.candidates(withEtaCorrection,now)
         if(sim() && events.isEmpty() && enabled("loop") && !clock.paused){reset();return}
         val timeout=listOf(0,15,30,60)[setting("return")]
         if(selector.manual && timeout>0 && wall-manualSince>=timeout*1000) selector.manual=false
