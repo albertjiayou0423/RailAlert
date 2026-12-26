@@ -118,13 +118,22 @@ class StationIndex(private val open:(String)->InputStream) {
                 pair!=null && km!=null && abs(pair-km)>max(3000.0,km*.07) -> null
                 else -> pair?:km
             }?.takeIf { RunningCurve.fit(it,duration,number)!=null }
+            val candidate=d?:estimate
+            val curveDistance=candidate?.takeIf { RunningCurve.fit(it,duration,number)!=null }
+                ?: (duration * when {
+                    number.startsWith("G") -> 30.0
+                    number.startsWith("D") || number.startsWith("C") -> 24.0
+                    number.startsWith("Z") || number.startsWith("T") -> 18.0
+                    else -> 13.0
+                }).coerceIn(500.0,500000.0)
             val method=when {
-                estimate==null -> a[7].asString
-                pair!=null -> "pair"
-                else -> "mileage"
+                d!=null && curveDistance==d -> "shape"
+                candidate!=null && curveDistance==candidate && pair!=null -> "pair"
+                candidate!=null && curveDistance==candidate && ref!=null -> "mileage"
+                else -> "time"
             }
             Segment(a[0].asString,number,dates.getValue(a[2].asString),from,
-                a[4].asInt,a[5].asInt,d?:estimate,method,to,ref)
+                a[4].asInt,a[5].asInt,curveDistance,method,to,ref)
         }
         return StationBoard(stations.getValue(code),segments,LocalDate.parse(version,BASIC_ISO_DATE))
     }
@@ -235,8 +244,11 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
             val left=if(curve!=null && motion!=null) (requireNotNull(run.length)-motion.distance).coerceIn(0.0,run.length) else null
             val destination=leg.to.ifEmpty { station }
             val route=RailwayLine(leg.from+"-"+destination,leg.ref?.name?:"${leg.from}–$destination 区间")
-            val marker=if(leg.ref!=null && motion!=null && leg.distance!=null)
-                1000*(leg.ref.start+(leg.ref.end-leg.ref.start)*motion.distance/leg.distance) else null
+            val marker=if(motion!=null && leg.distance!=null) {
+                val start=leg.ref?.start?.times(1000.0) ?: 0.0
+                val end=leg.ref?.end?.times(1000.0) ?: leg.distance
+                start+(end-start)*motion.distance/leg.distance
+            } else null
             val type=passengerTrainType(leg.number)
             val id=leg.id+"@"+run.day+"-"+leg.arrive
             val known=leg.ref?.direction?.takeUnless { it=="--" }
@@ -244,7 +256,7 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
                 if(it%2==0) "上行" else "下行"
             }?:"--"
             val train=SimulatedTrain(id,leg.number,type,run.update?.model?:"--",route.id,direction,motion?.distance?:0.0,
-                motion?.speed?:0.0,motion?.acceleration?:0.0,now)
+                motion?.speed?:run.curve?.peak?:0.0,motion?.acceleration?:0.0,now)
             val observed=run.update?.observed?.toDouble()
             val quality=when {
                 run.arrival==null->Quality.UNKNOWN
@@ -262,12 +274,13 @@ class StationBoard(val station:String,internal val segments:List<Segment>,val ed
                 },arrivalWindow=run.window,arrivalObserved=run.update?.arrivalObserved==true,
                 modelTargetArrivalTime=run.end.toDouble(),
                 modelDelaySeconds=(run.end-(run.zero+leg.arrive)).toDouble(),
-                modelSectionFraction=(run.target?:1.0).coerceIn(0.0,1.0),
+                modelSectionFraction=(run.target?:1.0).coerceIn(0.0,1.0),markerEstimated=leg.ref==null || leg.method=="time",
                 basis=when {
                     point!=null->"沿线定点推算"
                     motion==null->"仅到发时刻"
                     leg.method=="pair"->"同站对轨迹中位数"
                     leg.method=="mileage"->"站间公里差估算"
+                    leg.method=="time"->"按图定时长和车次速度等级估算区间距离"
                     leg.method=="peers"->"同区间估算"
                     leg.method=="previous"->"轨迹 · ${edition.minusDays(1)}"
                     else->"线路轨迹"

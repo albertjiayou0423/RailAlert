@@ -259,6 +259,10 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         if(!on && page==Page.DETAIL) page=Page.HOME
     }
     fun devices(lines:List<String>){ device=lines }
+    fun speechVoices(chinese:List<String>,english:List<String>){
+        state.update { it.copy(chineseVoices=chinese.ifEmpty { listOf("无离线中文音色") },
+            englishVoices=english.ifEmpty { listOf("无离线英文音色") }) }
+    }
     private var message:Notice?=null
     private var until=0L
     private fun notifyUser(text:String,warning:Boolean=false) {
@@ -546,9 +550,25 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         return Chime.entries.getOrNull(index)
     }
     private fun spoken(key:String,e:TrainEvent,now:Double):String {
-        val text=templates[key]?.takeIf { it.isNotBlank() }?:defaultTemplate(key)
-        return (if(sim()) "模拟，" else "推算，")+
-            expandTemplate(text,e.train.trainNumber,e.direction,(e.estimatedArrivalTime?:now)-now)
+        val english=setting("speechLanguage")==1
+        val custom=templates[key]?.takeIf { it.isNotBlank() }
+        val text=custom?:if(english) when(key) {
+            "Pass"->"{车次} {方向}, train has passed."
+            "Fault"->"Prediction error for {车次}."
+            "Approach"->"{车次} {方向}, train approaching."
+            else->"{车次} {方向}, train approaching."
+        } else defaultTemplate(key)
+        val number=if(english) e.train.trainNumber.map { c->
+            when(c){'0'->"zero";'1'->"one";'2'->"two";'3'->"three";'4'->"four";
+                '5'->"five";'6'->"six";'7'->"seven";'8'->"eight";'9'->"nine";else->c.toString()}
+        }.joinToString(" ") else spokenTrainNumber(e.train.trainNumber)
+        val direction=if(english) when(e.direction){"上行"->"upbound";"下行"->"downbound";else->""} else e.direction
+        val expanded=text.replace("{车次}",number)
+            .replace("{方向}",direction.takeIf { it in listOf("上行","下行","upbound","downbound") }?:"")
+            .replace("{倒计时}",formatTime((e.estimatedArrivalTime?:now)-now))
+        val prefix=if(english) { if(sim()) "Simulation. " else "Estimated. " }
+            else if(sim()) "模拟，" else "推算，"
+        return prefix+expanded
     }
     private val audioStages=mutableMapOf<String,MutableSet<Chime>>()
     private fun tick(){
@@ -605,13 +625,33 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                 java.time.format.DateTimeFormatter.BASIC_ISO_DATE).toString()) }.getOrNull() else null
         if(foreground && modelKey!=null && event!=null) lookupModel(modelKey,event)
         val modelRecord=if(enabled("online")) modelKey?.let { modelCache[it]?.second } else null
-        val eta=event?.estimatedArrivalTime
+        val rawSpeed=event?.train?.speedMetersPerSecond?.takeIf { it.isFinite() && it>=0 }
+        val fallbackSpeed=when {
+            event?.train?.trainNumber?.startsWith("G")==true -> 45.0
+            event?.train?.trainNumber?.startsWith("D")==true || event?.train?.trainNumber?.startsWith("C")==true -> 32.0
+            event?.train?.trainNumber?.startsWith("Z")==true || event?.train?.trainNumber?.startsWith("T")==true -> 23.0
+            else -> 14.0
+        }
+        val progress=event?.progress?:event?.timeProgress
+        val baseDistance=event?.remainingDistance ?: event?.initialDistance?.let { initial->
+            if(progress!=null) initial*(1-progress.coerceIn(0f,1f)) else initial
+        }
+        val etaFromData=event?.estimatedArrivalTime ?: event?.planned
+        val etaEstimated=etaFromData==null && baseDistance!=null
+        val eta=etaFromData ?: baseDistance?.let { now+abs(it)/(rawSpeed?.takeIf { s->s>0.5 }?:fallbackSpeed) }
+        val effectiveDistance=baseDistance ?: eta?.let { end->
+            rawSpeed?.takeIf { it>0.5 }?.let { (end-now).coerceAtLeast(0.0)*it }
+        }
+        val distanceEstimated=event?.remainingDistance==null && effectiveDistance!=null
+        val shownSpeed=rawSpeed?:if(eta!=null && effectiveDistance!=null && eta>now)
+            effectiveDistance/(eta-now) else fallbackSpeed
+        val speedEstimated=rawSpeed==null
         val delta=if(eta!=null) max(0.0,eta-now) else 0.0
         val range=event?.uncertainty?:0
         val countdown=when {
-            !valid || eta==null->"--:--"
-            range>0->"${formatTime(delta-range)}–${formatTime(delta+range)}"
-            else->formatTime(delta)
+            eta==null->"--:--"
+            range>0->"${if(etaEstimated) "约 " else ""}${formatTime(delta-range)}–${formatTime(delta+range)}"
+            else->(if(etaEstimated) "约 " else "")+formatTime(delta)
         }
         val adjustment=when {
             !valid -> "--"
@@ -636,10 +676,12 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         }
         val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
             if(enabled("showModel")) displayTrainModel(modelRecord?.let { (if(it.source=="12306 交路车体" || it.source=="12306 车次编组") "参考车体 " else if(it.reference) "参考 " else "")+it.model }?:train?.model) else "--",train?.trainType?:"--",train?.direction?:"--",
-            if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
-            if(valid && train!=null && event.remainingDistance!=null) "${(train.speedMetersPerSecond*3.6).roundToInt()} KM/H" else "--",
-            if(valid && national) event?.marker?.let(::kilometer)?:"--" else if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
-            if(valid && eta!=null) (if(range>0) "${time(eta-range)}–${time(eta+range)}" else time(eta)) else "--",
+            effectiveDistance?.let { (if(distanceEstimated) "估算 " else "")+String.format(Locale.ROOT,"%.2f KM",abs(it)/1000) }?:"--",
+            shownSpeed.takeIf { train!=null && it.isFinite() && it>=0 }?.let { (if(speedEstimated) "估算 " else "")+"${(it*3.6).roundToInt()} KM/H" }?:"--",
+            (if(national) event?.marker?:train?.positionMeters else train?.positionMeters)?.takeIf { it.isFinite() }?.let {
+                (if(event?.markerEstimated==true || national && event?.marker==null) "估算 " else "")+kilometer(it)
+            }?:"--",countdown,time(now),
+            if(eta!=null) (if(range>0) "${time(eta-range)}–${time(eta+range)}" else time(eta)) else "--",
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),

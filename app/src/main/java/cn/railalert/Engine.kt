@@ -18,7 +18,8 @@ data class TrainEvent(val eventId:String,val train:SimulatedTrain,val line:Railw
     val basis:String="",val section:String="",val marker:Double?=null,val timeProgress:Float?=null,
     val planned:Double?=null,val atPoint:Boolean=false,val arrivalWindow:ArrivalWindow?=null,
     val arrivalObserved:Boolean=false,val modelTargetArrivalTime:Double?=null,
-    val modelDelaySeconds:Double?=null,val modelSectionFraction:Double=1.0) {
+    val modelDelaySeconds:Double?=null,val modelSectionFraction:Double=1.0,
+    val markerEstimated:Boolean=false) {
     val trainId get()=train.id
     val lineId get()=line.id
     val direction get()=train.direction

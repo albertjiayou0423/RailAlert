@@ -84,6 +84,9 @@ val pages = mapOf(
     Page.AUDIO to listOf(flag("tone","提示音"),cmd("soundPage","分阶段提示音"),
         Field("level","应用内音量",initial=50,range=0..100,suffix="%",step=5),
         flag("voice","中文语音",true),
+        pick("speechLanguage","播报语言","中文|English"),
+        pick("voiceCn","中文音色","自动|音色 1|音色 2|音色 3|音色 4"),
+        pick("voiceEn","英文音色","自动|音色 1|音色 2|音色 3|音色 4"),
         Field("speechRate","语速",initial=100,range=60..160,suffix="%",step=5),
         Field("speechPitch","音调",initial=100,range=80..120,suffix="%",step=5),
         cmd("words","播报内容"),pick("frequency","语音播报","仅接近|状态变化|含定时提醒",1),cmd("play","试听")),
@@ -147,7 +150,8 @@ data class Screen(val read:Readout=Readout(), val page:Page=Page.HOME,
     val dialog:Boolean=false, val pulse:Long=0, val notice:Notice?=null,
     val stations:Map<String,String> = emptyMap(),val station:String="",
     val watching:Boolean=false,val syncFailed:Boolean=false,val templates:Map<String,String> = emptyMap(),
-    val guideActive:Boolean=false,val guideStep:Int=0) {
+    val guideActive:Boolean=false,val guideStep:Int=0,
+    val chineseVoices:List<String> = listOf("自动"),val englishVoices:List<String> = listOf("自动")) {
     fun value(key:String)=prefs[key]?:fields.getValue(key).initial
 }
 sealed interface Action {

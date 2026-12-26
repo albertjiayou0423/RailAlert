@@ -23,7 +23,7 @@ import kotlin.math.abs
 
 class MainActivity:ComponentActivity(){
     private val vm by viewModels<TerminalModel>()
-    private val devices by lazy { Devices(this,vm::error) }
+    private val devices by lazy { Devices(this,vm::error,vm::speechVoices) }
     private val held=mutableSetOf<Int>()
     private val watch=registerForActivityResult(OpenDocument()){ uri->
         if(uri!=null){
@@ -91,6 +91,7 @@ class MainActivity:ComponentActivity(){
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        devices.prepareSpeech()
         WindowCompat.setDecorFitsSystemWindows(window,false)
         WindowCompat.getInsetsController(window,window.decorView).apply {
             systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

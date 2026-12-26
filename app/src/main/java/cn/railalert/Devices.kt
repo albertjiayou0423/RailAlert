@@ -55,7 +55,8 @@ class LocationService:Service(),LocationListener {
     }
 }
 
-class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEventListener {
+class Devices(private val ctx:Context,private val error:(String)->Unit,
+    private val voiceChoices:(List<String>,List<String>)->Unit):SensorEventListener {
     private val sm=ctx.getSystemService(SensorManager::class.java)
     private val vibrator=ctx.getSystemService(Vibrator::class.java)
     private val am=ctx.getSystemService(AudioManager::class.java)
@@ -76,6 +77,34 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
     private val types=mapOf(1 to "加速度 m/s²",4 to "角速度 rad/s",2 to "磁场 μT")
     private var mic:Job?=null
     @Volatile private var level="关闭"
+    fun prepareSpeech(){
+        if(tts!=null) return
+        tts=TextToSpeech(ctx.applicationContext){ code->handler.post {
+            val engine=tts?:return@post
+            fun voices(language:String)=engine.voices?.filter {
+                it.locale.language==language && !it.isNetworkConnectionRequired
+            }?.sortedWith(compareBy<Voice>({
+                when {
+                    language=="zh" && it.locale.country=="CN"->0
+                    language=="en" && it.locale.country=="US"->0
+                    language=="en" && it.locale.country=="GB"->1
+                    else->2
+                }
+            },{it.name})).orEmpty().take(4)
+            val zh=voices("zh")
+            val en=voices("en")
+            fun labels(language:String,items:List<Voice>)=if(items.isEmpty()) listOf("无离线${if(language=="zh") "中文" else "英文"}音色")
+                else listOf("自动")+items.mapIndexed { i,v->
+                    "音色 ${i+1} · ${v.locale.getDisplayName(Locale.SIMPLIFIED_CHINESE)}"
+                }
+            voiceChoices(labels("zh",zh),labels("en",en))
+            val offline=zh.firstOrNull()
+            ready=code==TextToSpeech.SUCCESS && offline!=null
+            if(ready){engine.voice=offline;engine.setAudioAttributes(attr)}
+            pendingSpeech?.invoke()
+            pendingSpeech=null
+        } }
+    }
     fun stopSound(){
         pendingSpeech=null
         handler.removeCallbacksAndMessages(null)
@@ -139,27 +168,32 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
                 else->"模拟提示"
             } }
             pendingSpeech={
-                if(!ready) error("缺少离线中文语音包")
+                val chinese=s.value("speechLanguage")==0
+                val language=if(chinese) "zh" else "en"
+                val available=tts?.voices?.filter { it.locale.language==language && !it.isNetworkConnectionRequired }
+                    ?.sortedWith(compareBy<Voice>({
+                        when {
+                            language=="zh" && it.locale.country=="CN"->0
+                            language=="en" && it.locale.country=="US"->0
+                            language=="en" && it.locale.country=="GB"->1
+                            else->2
+                        }
+                    },{it.name})) .orEmpty()
+                val selection=s.value(if(chinese) "voiceCn" else "voiceEn")
+                val chosen=if(selection==0) available.firstOrNull() else available.getOrNull(selection-1)?:available.firstOrNull()
+                if(chosen==null) error(if(chinese) "缺少离线中文语音包" else "缺少离线英文语音包")
                 else if(am.ringerMode==AudioManager.RINGER_MODE_NORMAL &&
                     nm.currentInterruptionFilter==NotificationManager.INTERRUPTION_FILTER_ALL)
                     tts?.apply {
+                        this.voice=chosen
                         setSpeechRate(s.value("speechRate").coerceIn(60,160)/100f)
                         setPitch(s.value("speechPitch").coerceIn(80,120)/100f)
                         speak(phrase,TextToSpeech.QUEUE_FLUSH,
                             Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume) },"rail")
                     }
             }
-            if(tts==null) tts=TextToSpeech(ctx.applicationContext){ code->
-                handler.post {
-                    if(tts==null) return@post
-                    val offline=tts?.voices?.filter { it.locale.language=="zh" && !it.isNetworkConnectionRequired }
-                        ?.sortedBy { if(it.locale.country=="CN") 0 else 1 }?.firstOrNull()
-                    ready=code==TextToSpeech.SUCCESS && offline!=null
-                    if(ready){tts?.voice=offline;tts?.setAudioAttributes(attr)}
-                    pendingSpeech?.invoke()
-                    pendingSpeech=null
-                }
-            } else if(ready) {
+            if(tts==null) prepareSpeech()
+            else if(ready) {
                 pendingSpeech?.invoke()
                 pendingSpeech=null
             } else {

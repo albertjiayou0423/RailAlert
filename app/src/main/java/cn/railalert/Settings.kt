@@ -394,10 +394,15 @@ private fun Chevron(expanded:Boolean?=null) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Control(f:Field,s:Screen,send:Send,quick:Boolean=false) {
+private fun Control(field:Field,s:Screen,send:Send,quick:Boolean=false) {
+    val f=when(field.key) {
+        "voiceCn"->field.copy(options=s.chineseVoices)
+        "voiceEn"->field.copy(options=s.englishVoices)
+        else->field
+    }
     val i=f.range?.let { s.value(f.key).coerceIn(it) }
         ?:f.optionValues?.indexOf(s.value(f.key))?.takeIf { it>=0 }
-        ?:if(f.options.isEmpty()) 0 else s.value(f.key)
+        ?:if(f.options.isEmpty()) 0 else s.value(f.key).coerceIn(f.options.indices)
     val binary=f.options==listOf("关","开")
     var expanded by remember(f.key) { mutableStateOf(false) }
     var numericDraft by remember(f.key) { mutableStateOf(i.toString()) }

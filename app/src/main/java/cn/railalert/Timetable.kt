@@ -30,28 +30,46 @@ class LocalTimetableProvider(val trips:List<Trip>,val fetched:Double):TrainDataP
         val t=now-offset
         val target=trip.stops.single { it.target }
         if(t<trip.stops.first().arrive || t>target.arrive+3) return@mapNotNull null
+        val anchorIndex=trip.stops.indexOfFirst { it.meters!=null }.let { if(it<0) 0 else it }
+        val anchor=trip.stops[anchorIndex].meters?:0.0
+        val lastKnown=trip.stops.lastOrNull { it.meters!=null }?.meters
+        val sign=if(lastKnown!=null && lastKnown<anchor) -1.0 else 1.0
+        val cruise=when {
+            trip.number.startsWith("G") -> 30.0
+            trip.number.startsWith("D") || trip.number.startsWith("C") -> 24.0
+            trip.number.startsWith("Z") || trip.number.startsWith("T") -> 18.0
+            else -> 13.0
+        }
+        val elapsed=DoubleArray(trip.stops.size)
+        for(i in 1 until trip.stops.size) elapsed[i]=elapsed[i-1]+
+            (trip.stops[i].arrive-trip.stops[i-1].depart).coerceAtLeast(1)*cruise
+        val positions=trip.stops.mapIndexed { i,stop->stop.meters?:anchor+(elapsed[i]-elapsed[anchorIndex])*sign }
         val first=trip.stops.first()
         val start=trip.stops.lastOrNull { it.arrive<=t }?:first
         val end=trip.stops.firstOrNull { it.sequence>start.sequence }?:start
+        val startIndex=trip.stops.indexOf(start)
+        val endIndex=trip.stops.indexOf(end)
         val moving=t>=start.depart && end!=start
         val duration=(end.arrive-start.depart).coerceAtLeast(1)
-        val speed=if(moving && start.meters!=null && end.meters!=null) (end.meters-start.meters)/duration else 0.0
-        val position=(start.meters?:0.0)+if(moving) speed*(t-start.depart) else 0.0
+        val speed=if(moving) (positions[endIndex]-positions[startIndex])/duration else 0.0
+        val position=positions[startIndex]+if(moving) speed*(t-start.depart) else 0.0
         val missing=trip.stops.takeWhile { it.sequence<=target.sequence }.any { it.meters==null }
         val reason=when {
-            !missing && abs(speed)>(trip.limit?:110.0)->"区间速度超限"
+            abs(speed)>(trip.limit?:110.0)->"区间速度超限"
             else->""
         }
         val train=SimulatedTrain(trip.id,trip.number,trip.type,trip.model,trip.line,trip.direction,position,abs(speed),0.0,now)
-        val sign=if((target.meters?:0.0)>(first.meters?:0.0)) 1 else -1
+        val targetPosition=positions[trip.stops.indexOf(target)]
+        val routeSign=if(targetPosition>=positions.first()) 1.0 else -1.0
         TrainEvent(trip.id,train,RailwayLine(trip.line,trip.line),
-            if(missing)null else ((target.meters?:0.0)-position)*sign,
-            if(missing)null else abs(target.meters!!-first.meters!!),
-            if(reason!="")null else offset.toDouble()+target.arrive,trip.right,fetched,
+            (targetPosition-position)*routeSign,
+            abs(targetPosition-positions.first()),
+            offset.toDouble()+target.arrive,trip.right,fetched,
             "时刻表推算",if(reason!="") Quality.UNKNOWN else if(trip.delay==0) Quality.SCHEDULE_ESTIMATED else Quality.DELAY_ADJUSTED,
             reason,serviceDate=trip.date.toString(),planned=offset.toDouble()+target.arrive-trip.delay,
             timeProgress=((t-first.arrive)/(target.arrive-first.arrive).coerceAtLeast(1)).coerceIn(0.0,1.0).toFloat(),
-            basis=if(missing)"仅到发时刻" else "沿线里程")
+            basis=if(missing)"到发时刻与车型速度等级估算区间距离" else "沿线里程",
+            marker=position,markerEstimated=missing)
     }
     companion object {
         fun parse(bytes:ByteArray,fetched:Double=System.currentTimeMillis()/1000.0):LocalTimetableProvider {
