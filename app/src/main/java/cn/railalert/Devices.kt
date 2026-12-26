@@ -142,13 +142,18 @@ class Devices(private val ctx:Context,private val error:(String)->Unit):SensorEv
                 if(!ready) error("缺少离线中文语音包")
                 else if(am.ringerMode==AudioManager.RINGER_MODE_NORMAL &&
                     nm.currentInterruptionFilter==NotificationManager.INTERRUPTION_FILTER_ALL)
-                    tts?.speak(phrase,TextToSpeech.QUEUE_FLUSH,
-                        Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume) },"rail")
+                    tts?.apply {
+                        setSpeechRate(s.value("speechRate").coerceIn(60,160)/100f)
+                        setPitch(s.value("speechPitch").coerceIn(80,120)/100f)
+                        speak(phrase,TextToSpeech.QUEUE_FLUSH,
+                            Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume) },"rail")
+                    }
             }
             if(tts==null) tts=TextToSpeech(ctx.applicationContext){ code->
                 handler.post {
                     if(tts==null) return@post
-                    val offline=tts?.voices?.firstOrNull { it.locale.language=="zh" && !it.isNetworkConnectionRequired }
+                    val offline=tts?.voices?.filter { it.locale.language=="zh" && !it.isNetworkConnectionRequired }
+                        ?.sortedBy { if(it.locale.country=="CN") 0 else 1 }?.firstOrNull()
                     ready=code==TextToSpeech.SUCCESS && offline!=null
                     if(ready){tts?.voice=offline;tts?.setAudioAttributes(attr)}
                     pendingSpeech?.invoke()

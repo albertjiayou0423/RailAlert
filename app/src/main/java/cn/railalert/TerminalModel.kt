@@ -511,11 +511,14 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         }
         modelQuery=viewModelScope.launch {
             val record=try { withContext(Dispatchers.IO){
+                val trainDetail=runCatching { TrainDetailModels.fetch(key) }.getOrNull()
+                if(trainDetail!=null && !trainDetail.reference) return@withContext trainDetail
                 val official=if(station!=null && stationDay!=null)
                     runCatching { StationModels.fetch(key,station,stationDay) }.getOrNull() else null
                 if(official!=null && !official.reference) return@withContext official
                 val recorded=TrainModels.fetchWithFallback(key)
                 if(recorded!=null && !recorded.reference) return@withContext recorded
+                if(trainDetail!=null) return@withContext trainDetail
                 if(official!=null) return@withContext official
                 if(leg!=null){
                     val from=catalogIndex?.stations?.entries?.singleOrNull { it.value==leg.from }?.key
@@ -632,7 +635,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             else -> "本地时刻表"
         }
         val r=Readout(event?.eventId?:"",train?.trainNumber?:"--",event?.line?.name?:"--",
-            if(enabled("showModel")) modelRecord?.let { (if(it.source=="12306 交路车体") "参考车体 " else if(it.reference) "参考 " else "")+it.model }?:train?.model?:"--" else "--",train?.trainType?:"--",train?.direction?:"--",
+            if(enabled("showModel")) displayTrainModel(modelRecord?.let { (if(it.source=="12306 交路车体" || it.source=="12306 车次编组") "参考车体 " else if(it.reference) "参考 " else "")+it.model }?:train?.model) else "--",train?.trainType?:"--",train?.direction?:"--",
             if(valid && event?.remainingDistance!=null) String.format(Locale.ROOT,"%.2f KM",abs(event.remainingDistance)/1000) else "--",
             if(valid && train!=null && event.remainingDistance!=null) "${(train.speedMetersPerSecond*3.6).roundToInt()} KM/H" else "--",
             if(valid && national) event?.marker?.let(::kilometer)?:"--" else if(valid && train!=null && !national && event.remainingDistance!=null) kilometer(train.positionMeters) else "--",countdown,time(now),
@@ -640,7 +643,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
             if(national && event!=null) event.dataSource else source,
             if(national) event?.observedAt?.let(::time)?:board?.edition?.toString()?:"--" else event?.let { time(it.updatedAt) }?:"--",
             mode,phase,if(issue!="") issue else event?.reason.orEmpty(),
-            event?.right?:true,if(valid) event?.progress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let { " · ${it.source} "+(if(it.reference) "参考车型" else "${it.identifier} · ${it.date}") }?:""),
+            event?.right?:true,if(valid) event?.progress else null,locked,sim() && clock.paused,event?.basis.orEmpty(),event?.section.orEmpty()+(modelRecord?.let { " · ${it.source} "+(if(it.reference) "参考车型" else "${displayTrainModel(it.identifier)} · ${it.date}") }?:""),
             planned=if(sim()) time(now) else event?.planned?.let(::time)?:"--",
             adjustment=if(sim()) "${clock.rate} ×" else adjustment,
             candidates=if(index>=0) "${index+1} / ${events.size}" else "0 / ${events.size}",

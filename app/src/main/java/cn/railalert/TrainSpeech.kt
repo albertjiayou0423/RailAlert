@@ -37,3 +37,8 @@ fun validModel(value:String?):String? = value?.trim()?.takeIf {
     it.length in 3..32 && Regex("[A-Za-z0-9][A-Za-z0-9 ._()/（）-]*").matches(it) &&
         it.any { c->c.isDigit() }
 }
+
+/** Keep source identifiers intact for matching; use this only for user-facing text. */
+fun displayTrainModel(value:String?):String = value.orEmpty().trim()
+    .replace('_',' ')
+    .replace(Regex("\\s+")," ")

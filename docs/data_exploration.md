@@ -35,3 +35,9 @@ V1559 在 2026-12-22 的国铁吉讯响应中，北京至四合永的 miles 为 
 优先用站屏补全参考车型和交路。线路几何可从 Geofabrik 分区 PBF 离线提取，仍需验证轨道连通、坐标系、线路名称及行车路径。OSM 数据需署名并遵循衍生数据库许可要求。几何数据不包含列车实时坐标。
 
 使用 `python tools/probe_data_sources.py --date 2026-12-22` 重跑小规模探测。脚本仅报告状态和结构，不保存完整响应。
+
+# 12306 车次详情车型接口
+
+2026-12-26 对公开小程序接口 `POST https://mobile.12306.cn/wxxcx/wechat/main/travelServiceQrcodeTrainInfo` 做无密钥探测，参数为 `trainCode` 和 `startDay`。G123 当日详情返回 `train_style=CR400AF-S`；Z225 返回空 `train_style`、`jiaolu_train_style=25TAC380V`。因此直接 `train_style` 作为当天车型，交路车体只作为参考编组显示。请求按车次和始发服务日缓存，异常或空结果不影响其他车型来源。
+
+公开实现也使用该接口读取普通列车车次详情和编组信息：[nonebot-plugin-railwaytools](https://github.com/leaf2006/nonebot-plugin-railwaytools/blob/main/nonebot_plugin_railwaytools/train_info.py)。接口是未公开承诺 SLA 的 12306 小程序接口，响应结构和可访问性可能变化。
