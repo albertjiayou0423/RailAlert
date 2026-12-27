@@ -204,12 +204,10 @@
 - 补充车次详情车型解析、误匹配和歧义测试，并修复旧测试与当前 warning overload / 12306 “是否实测到达”字段定义不一致。
 - QA：50 项单元测试通过；Lint 通过并报告 9 条警告；Pixel 9a Android 17 交互套件 11 项中 4 项通过、7 项未通过，未通过集中在 Compose 测试 idle/hierarchy 同步超时，需后续修复测试稳定性。语音选择与语速/音调设置专项通过。
 
-## 设置列表麻薯风格
+## 设置页样式回退
 
-- 设置控件改为紧凑的独立深色圆角行，选项展开保持在对应行内；不增加多余说明文字，也没有更改任何设置默认值。
-- 参考 mochi-compose 的分离列表样式做轻量实现。其当前版本要求 Kotlin 2.3 / compileSdk 36，项目仍使用 Kotlin 2.0.21 / compileSdk 35，因此没有引入会升级构建链的依赖。
-- 安装 Eclipse Temurin JDK 17.0.21，`:app:assembleDebug` 成功，确认独立圆角行改动可编译。
-- 安装 Android Platform-Tools 37.0.4；Pixel 9a 解锁连接后安装 `0.9.2-alpha` APK 并启动主页，ADB 验证前台 Activity 与进程正常，未发现 FATAL EXCEPTION。
+- 按用户要求撤回 Mochi 风格设置行，恢复独立圆角改动之前的布局；设置值和其他页面不变。
+- JDK 17 构建成功，已重新安装 APK 并在 Pixel 9a 启动主页，ADB 确认 Activity 与进程正常。
 
 ## 首次引导与面向用户的设置
 

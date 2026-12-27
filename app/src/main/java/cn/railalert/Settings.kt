@@ -9,7 +9,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -430,12 +429,7 @@ private fun Control(field:Field,s:Screen,send:Send,quick:Boolean=false) {
             }
         }
     }
-    val rowShape=RoundedCornerShape(13.dp)
-    Column(Modifier.fillMaxWidth().padding(bottom=if(quick) 0.dp else 8.dp)
-        .background(if(quick) surface else Color(0xff171b1d),rowShape)
-        .border(1.dp,if(quick) hair else Color(0xff252c30),rowShape)) {
-    Row(Modifier.fillMaxWidth().then(tap).heightIn(min=if(quick) 62.dp else 58.dp)
-        .padding(horizontal=if(quick) 8.dp else 14.dp,vertical=if(quick) 0.dp else 3.dp),
+    Row(Modifier.fillMaxWidth().then(tap).heightIn(min=if(quick) 62.dp else 52.dp),
         verticalAlignment=Alignment.CenterVertically) {
         val command=f.options.isEmpty() && f.key!="play" && f.range==null
         Text(title,Modifier.weight(1f),color=when {
@@ -503,16 +497,15 @@ private fun Control(field:Field,s:Screen,send:Send,quick:Boolean=false) {
         }
     }
     if(expanded) {
-        Column(Modifier.fillMaxWidth().padding(start=14.dp,end=14.dp,bottom=8.dp)){
-            HorizontalDivider(color=hair)
+        Column(Modifier.fillMaxWidth().background(surface)){
             f.options.forEachIndexed { j,t->
-                Text(t,Modifier.fillMaxWidth().background(if(j==i) active else Color.Transparent,rowShape)
-                    .clickable { choose(j) }.padding(horizontal=12.dp,vertical=11.dp),
+                Text(t,Modifier.fillMaxWidth().background(if(j==i) active else surface)
+                    .clickable { choose(j) }.padding(horizontal=14.dp,vertical=12.dp),
                     color=if(j==i) P.cyan else P.white)
             }
         }
     }
-    }
+    HorizontalDivider(color=hair)
 }
 
 @Composable
