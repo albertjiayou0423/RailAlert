@@ -209,6 +209,7 @@
 - 设置控件改为紧凑的独立深色圆角行，选项展开保持在对应行内；不增加多余说明文字，也没有更改任何设置默认值。
 - 参考 mochi-compose 的分离列表样式做轻量实现。其当前版本要求 Kotlin 2.3 / compileSdk 36，项目仍使用 Kotlin 2.0.21 / compileSdk 35，因此没有引入会升级构建链的依赖。
 - 安装 Eclipse Temurin JDK 17.0.21，`:app:assembleDebug` 成功，确认独立圆角行改动可编译。
+- 安装 Android Platform-Tools 37.0.4；Pixel 9a 解锁连接后安装 `0.9.2-alpha` APK 并启动主页，ADB 验证前台 Activity 与进程正常，未发现 FATAL EXCEPTION。
 
 ## 首次引导与面向用户的设置
 
