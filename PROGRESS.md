@@ -209,6 +209,11 @@
 - 按用户要求撤回 Mochi 风格设置行，恢复独立圆角改动之前的布局；设置值和其他页面不变。
 - JDK 17 构建成功，已重新安装 APK 并在 Pixel 9a 启动主页，ADB 确认 Activity 与进程正常。
 
+## 自适应应用图标
+
+- 用列车正面、线路和接近信号设计简洁品牌图标；AndroidManifest 改用 adaptive icon，提供彩色前景/背景与单色主题图标资源。
+- `:app:assembleDebug` 成功；Pixel 9a API 37 安装并启动成功，合并资源与 Manifest 确认引用 adaptive icon 和 monochrome drawable。
+
 ## 首次引导与面向用户的设置
 
 - 首次启动显示逐屏 walkthrough，覆盖主页、详情、快捷面板和每个普通设置页；支持上一步、下一步、跳过，重看时从头开始。导览不修改偏好设置。
