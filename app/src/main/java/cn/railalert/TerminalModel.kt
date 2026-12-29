@@ -137,6 +137,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     }
     private var schedule=emptyList<TrainEvent>()
     private var lastSecond=-1L
+    private var lastWidgetPublish=0L
     private val file=File(app.filesDir,"timetable")
     private val prefs=mutableMapOf<String,Int>()
     private var page=Page.HOME
@@ -788,5 +789,9 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
         state.value=Screen(r,page,prefs+("follow" to if(selector.manual) 1 else 0),info,confirm,pulse,
             if(wall<until) message else null,if(page==Page.DATA) catalogIndex?.stations.orEmpty() else emptyMap(),stationCode,
             sync!=null,failures>0,templates.toMap(),guideActive,guideStep,chineseVoices,englishVoices)
+        if(lastWidgetPublish==0L || wall-lastWidgetPublish>=5_000L) {
+            RailAlertWidget.publish(app,r)
+            lastWidgetPublish=wall
+        }
     }
 }

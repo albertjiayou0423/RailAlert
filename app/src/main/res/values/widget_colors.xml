@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rail_widget_black">#0D0D0D</color>
+    <color name="rail_widget_white">#FFFFFFFF</color>
+    <color name="rail_widget_cyan">#00B0F0</color>
+    <color name="rail_widget_green">#00B050</color>
+    <color name="rail_widget_amber">#FFC000</color>
+    <color name="rail_widget_red">#FF0000</color>
+    <color name="rail_widget_blue">#0070C0</color>
+    <color name="rail_widget_rule">#66A0A0A0</color>
+    <color name="rail_widget_muted">#FFA8B4BC</color>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">RailAlert 列车预警</string>
+    <string name="widget_description">显示当前列车、预计通过倒计时、公里标和速度。点按打开 RailAlert。</string>
+</resources>
