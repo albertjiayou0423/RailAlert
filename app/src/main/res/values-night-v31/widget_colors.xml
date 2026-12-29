@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rail_widget_black">@android:color/system_neutral1_900</color>
+    <color name="rail_widget_white">@android:color/system_neutral1_50</color>
+    <color name="rail_widget_accent">@android:color/system_accent1_200</color>
+    <color name="rail_widget_rule">@android:color/system_neutral2_700</color>
+    <color name="rail_widget_muted">@android:color/system_neutral2_300</color>
+    <color name="rail_widget_surface_accent">@android:color/system_accent1_700</color>
+    <color name="rail_widget_on_accent">@android:color/system_neutral1_50</color>
+</resources>

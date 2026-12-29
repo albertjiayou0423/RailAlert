@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rail_widget_black">#1B1B1F</color>
+    <color name="rail_widget_white">#E4E1E9</color>
+    <color name="rail_widget_accent">#D0BCFF</color>
+    <color name="rail_widget_rule">#49464F</color>
+    <color name="rail_widget_muted">#CAC5D0</color>
+    <color name="rail_widget_surface_accent">#4A4458</color>
+    <color name="rail_widget_on_accent">#E4E1E9</color>
+</resources>

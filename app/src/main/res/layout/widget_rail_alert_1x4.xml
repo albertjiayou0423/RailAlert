@@ -5,20 +5,14 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:padding="6dp"
-    android:background="@color/rail_widget_black">
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="2dp"
-        android:background="@color/rail_widget_blue"
-        android:text=" " />
+    android:background="@drawable/widget_surface">
     <TextView
         android:id="@+id/widgetTrain"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="5dp"
-        android:background="@color/rail_widget_green"
         android:fontFamily="monospace"
-        android:gravity="center"
+        android:gravity="start|center_vertical"
         android:singleLine="true"
         android:text="G123"
         android:textColor="@color/rail_widget_white"
@@ -30,10 +24,10 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:fontFamily="monospace"
-        android:gravity="center"
+        android:gravity="start|center"
         android:singleLine="true"
         android:text="00:38"
-        android:textColor="@color/rail_widget_amber"
+        android:textColor="@color/rail_widget_accent"
         android:textSize="18sp"
         android:textStyle="bold" />
     <TextView
@@ -41,11 +35,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:background="@color/rail_widget_red"
-        android:gravity="center"
+        android:gravity="start|center_vertical"
         android:singleLine="true"
         android:text="上行"
-        android:textColor="@color/rail_widget_black"
+        android:textColor="@color/rail_widget_muted"
         android:textSize="12sp" />
     <TextView
         android:id="@+id/widgetLine"
@@ -53,7 +46,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:ellipsize="end"
-        android:gravity="center"
+        android:gravity="start|center"
         android:maxLines="3"
         android:text="京广高速铁路"
         android:textColor="@color/rail_widget_white"
