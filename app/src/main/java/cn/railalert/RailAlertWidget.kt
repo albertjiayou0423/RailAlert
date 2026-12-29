@@ -56,24 +56,36 @@ internal object RailAlertWidget {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         ids.forEach { id ->
-            val views = RemoteViews(context.packageName, R.layout.widget_rail_alert)
+            val options = manager.getAppWidgetOptions(id)
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            val tall = height >= 200
+            val full = width >= 100 && tall
+            val layout = when {
+                full -> R.layout.widget_rail_alert
+                tall -> R.layout.widget_rail_alert_1x4
+                else -> R.layout.widget_rail_alert_1x2
+            }
+            val views = RemoteViews(context.packageName, layout)
             views.setTextViewText(R.id.widgetTrain, data.text("train", "打开终端"))
-            views.setTextViewText(R.id.widgetLine, data.text("line", "等待当前线路"))
             views.setTextViewText(R.id.widgetEta, data.text("eta", "--:--"))
-            views.setTextViewText(R.id.widgetPhase, data.text("phase", "终端数据待同步"))
-            views.setTextViewText(R.id.widgetKm, data.text("km", "--"))
-            views.setTextViewText(R.id.widgetSpeed, data.text("speed", "--"))
             views.setTextViewText(R.id.widgetDirection, data.text("direction", "方向待定"))
-            if (updateAt == 0L) {
-                views.setTextViewText(R.id.widgetFreshness, "点按打开终端")
-            } else {
-                val age = (System.currentTimeMillis() - updateAt).coerceAtLeast(0L)
-                views.setChronometer(
-                    R.id.widgetFreshness,
-                    SystemClock.elapsedRealtime() - age,
-                    "更新 %s",
-                    true
-                )
+            if (tall) views.setTextViewText(R.id.widgetLine, data.text("line", "等待当前线路"))
+            if (full) {
+                views.setTextViewText(R.id.widgetPhase, data.text("phase", "终端数据待同步"))
+                views.setTextViewText(R.id.widgetKm, data.text("km", "--"))
+                views.setTextViewText(R.id.widgetSpeed, data.text("speed", "--"))
+                if (updateAt == 0L) {
+                    views.setTextViewText(R.id.widgetFreshness, "点按打开终端")
+                } else {
+                    val age = (System.currentTimeMillis() - updateAt).coerceAtLeast(0L)
+                    views.setChronometer(
+                        R.id.widgetFreshness,
+                        SystemClock.elapsedRealtime() - age,
+                        "更新 %s",
+                        true
+                    )
+                }
             }
             views.setOnClickPendingIntent(R.id.widgetRoot, tap)
             manager.updateAppWidget(id, views)
