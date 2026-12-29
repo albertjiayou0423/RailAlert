@@ -211,8 +211,8 @@
 
 ## 自适应应用图标
 
-- 用列车正面、线路和接近信号设计简洁品牌图标；AndroidManifest 改用 adaptive icon，提供彩色前景/背景与单色主题图标资源。
-- `:app:assembleDebug` 成功；Pixel 9a API 37 安装并启动成功，合并资源与 Manifest 确认引用 adaptive icon 和 monochrome drawable。
+- ADB 实机截图检查后重画图标：列车正面、两道短预警弧与细轨道；AndroidManifest 使用 adaptive icon，提供彩色前景/背景与单色主题图标资源。
+- `:app:assembleDebug` 成功；Pixel 9a API 37 安装并启动成功，主题着色下的桌面图标已核对；验证截图已删除。
 
 ## 首次引导与面向用户的设置
 
