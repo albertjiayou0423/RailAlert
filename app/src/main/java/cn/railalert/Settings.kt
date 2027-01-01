@@ -131,7 +131,7 @@ fun RailScreen(s:Screen,modifier:Modifier=Modifier,pulse:Float=0f,feedback:Float
                                                 f.key in listOf("brightness","awake")->"亮度与常亮"
                                                 f.key in listOf("intensity","reduce")->"动态效果"
                                                 f.key in listOf("tone","soundPage","level")->"提示音"
-                                                f.key in listOf("voice","frequency","words")->"语音播报"
+                                                f.key in listOf("voice","frequency","words","speechLanguage","speechPacks","speechSettings","moreVoices","voiceCn","voiceEn","speechRate","speechPitch")->"语音播报"
                                                 f.key in listOf("previewSound","playAlert")->"试听"
                                                 f.key=="vibrate"->"振动"
                                                 f.key in listOf("pattern","buzzDuration","buzzGap","buzzStrength","buzz")->"振动节奏"

@@ -85,6 +85,7 @@ val pages = mapOf(
         Field("level","应用内音量",initial=50,range=0..100,suffix="%",step=5),
         flag("voice","中文语音",true),
         pick("speechLanguage","播报语言","中文|English"),
+        cmd("speechPacks","管理语音包"),cmd("speechSettings","系统语音设置"),cmd("moreVoices","更多英语音色"),
         pick("voiceCn","中文音色","自动|音色 1|音色 2|音色 3|音色 4"),
         pick("voiceEn","英文音色","自动|音色 1|音色 2|音色 3|音色 4"),
         Field("speechRate","语速",initial=100,range=60..160,suffix="%",step=5),

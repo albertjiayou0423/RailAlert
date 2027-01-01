@@ -463,7 +463,7 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
                     "online"->{prefs[k]=action.index;save();if(action.index==0) query?.cancel() else autoQuery=0}
                     "unwatch"->{stopWatching();notifyUser("已停止文件同步")}
                     "retry"->{retryAt=0L;poll()}
-                    "watch","buzz","import","mic","gps","sensors"->commands.trySend(Cue(k))
+                    "watch","buzz","import","mic","gps","sensors","speechPacks","speechSettings","moreVoices"->commands.trySend(Cue(k))
                     else->if(k.startsWith("inject")){
                         if(!sim()){prefs["source"]=0;save();reset()}
                         demo.inject(k.last().digitToInt(),clock.sample(),selector.active)
@@ -558,24 +558,39 @@ class TerminalModel(private val app:Application):AndroidViewModel(app) {
     }
     private fun spoken(key:String,e:TrainEvent,now:Double):String {
         val english=setting("speechLanguage")==1
-        val custom=templates[key]?.takeIf { it.isNotBlank() }
-        val text=custom?:if(english) when(key) {
-            "Pass"->"{车次} {方向}, train has passed."
-            "Fault"->"Prediction error for {车次}."
-            "Approach"->"{车次} {方向}, train approaching."
-            else->"{车次} {方向}, train approaching."
-        } else defaultTemplate(key)
+        val text=if(english) when(key) {
+            "Pass"->"Train {车次}, {方向}, is estimated to have passed."
+            "Fault"->"The position estimate for train {车次} is unavailable."
+            "Approach"->"Train {车次}, {方向}, is approaching. Estimated pass in {倒计时}."
+            "60","T60"->"Train {车次}, {方向}, entered the warning range. Estimated pass in {倒计时}."
+            "30","T30"->"Train {车次}, {方向}, is approaching. Estimated pass in {倒计时}."
+            "15","T15"->"Train {车次}, {方向}, is getting close. Estimated pass in {倒计时}."
+            "5","T5"->"Train {车次}, {方向}, is very close. Estimated pass in {倒计时}."
+            else->"Train {车次}, {方向}, is approaching. Estimated pass in {倒计时}."
+        } else templates[key]?.takeIf { it.isNotBlank() }?:defaultTemplate(key)
         val number=if(english) e.train.trainNumber.map { c->
             when(c){'0'->"zero";'1'->"one";'2'->"two";'3'->"three";'4'->"four";
                 '5'->"five";'6'->"six";'7'->"seven";'8'->"eight";'9'->"nine";else->c.toString()}
         }.joinToString(" ") else spokenTrainNumber(e.train.trainNumber)
         val direction=if(english) when(e.direction){"上行"->"upbound";"下行"->"downbound";else->""} else e.direction
+        val remaining=(e.estimatedArrivalTime?:now)-now
+        val countdown=if(english) englishDuration(remaining) else formatTime(remaining)
         val expanded=text.replace("{车次}",number)
             .replace("{方向}",direction.takeIf { it in listOf("上行","下行","upbound","downbound") }?:"")
-            .replace("{倒计时}",formatTime((e.estimatedArrivalTime?:now)-now))
-        val prefix=if(english) { if(sim()) "Simulation. " else "Estimated. " }
+            .replace("{倒计时}",countdown)
+        val prefix=if(english) { if(sim()) "Simulation. " else "Estimate. " }
             else if(sim()) "模拟，" else "推算，"
         return prefix+expanded
+    }
+    private fun englishDuration(seconds:Double):String {
+        val total=ceil(seconds.coerceAtLeast(0.0)).toInt()
+        val minutes=total/60
+        val remainder=total%60
+        return when {
+            minutes==0->"$remainder ${if(remainder==1) "second" else "seconds"}"
+            remainder==0->"$minutes ${if(minutes==1) "minute" else "minutes"}"
+            else->"$minutes ${if(minutes==1) "minute" else "minutes"} and $remainder ${if(remainder==1) "second" else "seconds"}"
+        }
     }
     private val audioStages=mutableMapOf<String,MutableSet<Chime>>()
     private fun tick(){

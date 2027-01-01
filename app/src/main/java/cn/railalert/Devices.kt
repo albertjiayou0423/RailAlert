@@ -71,6 +71,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit,
     private var pendingSpeech:(()->Unit)?=null
     private var voiceProbeStarted=false
     @Volatile private var voiceProbeComplete=false
+    @Volatile private var reloadEngineOnResume=false
     private val sounds=mutableMapOf<Chime,ShortArray>()
     private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attr).setOnAudioFocusChangeListener { if(it<0) stopSound() }.build()
@@ -81,7 +82,7 @@ class Devices(private val ctx:Context,private val error:(String)->Unit,
     private var mic:Job?=null
     @Volatile private var level="关闭"
     fun prepareSpeech(){
-        if(tts!=null) return
+        if(tts!=null) { refreshSpeechVoices(); return }
         voiceChoices(listOf("正在读取中文音色"),listOf("正在读取英文音色"))
         if(!voiceProbeStarted){
             voiceProbeStarted=true
@@ -107,32 +108,79 @@ class Devices(private val ctx:Context,private val error:(String)->Unit,
         }
         tts=TextToSpeech(ctx.applicationContext){ code->handler.post {
             val engine=tts?:return@post
-            publishVoiceChoices(engine.voices?.toList().orEmpty())
-            val zh=offlineVoices(engine.voices?.toList().orEmpty(),"zh")
-            val offline=zh.firstOrNull()
-            ready=code==TextToSpeech.SUCCESS && offline!=null
-            if(ready){engine.voice=offline;engine.setAudioAttributes(attr)}
+            val available=engine.voices?.toList().orEmpty()
+            publishVoiceChoices(available)
+            val defaultChinese=offlineVoices(available,"zh").firstOrNull()
+                ?:matchingVoices(available,"zh").firstOrNull()
+            ready=code==TextToSpeech.SUCCESS && (defaultChinese!=null || matchingVoices(available,"en").isNotEmpty())
+            if(defaultChinese!=null){engine.voice=defaultChinese;engine.setAudioAttributes(attr)}
             pendingSpeech?.invoke()
             pendingSpeech=null
         } }
     }
-    private fun offlineVoices(all:List<Voice>,language:String)=all.filter {
-        it.locale.language==language && !it.isNetworkConnectionRequired
-    }.sortedWith(compareBy<Voice>({
+    fun refreshSpeechVoices(){
+        if(reloadEngineOnResume){
+            reloadEngineOnResume=false
+            tts?.shutdown()
+            tts=null
+            ready=false
+            voiceProbeStarted=false
+            voiceProbeComplete=false
+            prepareSpeech()
+            return
+        }
+        val engine=tts ?: return
+        val available=runCatching { engine.voices?.toList().orEmpty() }.getOrNull().orEmpty()
+        if(available.isEmpty()) return
+        publishVoiceChoices(available)
+        val chinese=offlineVoices(available,"zh").firstOrNull()?:matchingVoices(available,"zh").firstOrNull()
+        ready=chinese!=null || matchingVoices(available,"en").isNotEmpty()
+        if(chinese!=null){
+            engine.voice=chinese
+            engine.setAudioAttributes(attr)
+        }
+    }
+    fun openSpeechPackManager(){
+        val intent=Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+        reloadEngineOnResume=true
+        runCatching { ctx.startActivity(intent) }
+            .onFailure { error("无法打开系统语音包管理") }
+    }
+    fun openSpeechEngineSettings(){
+        reloadEngineOnResume=true
+        runCatching { ctx.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+            .onFailure { error("无法打开系统语音设置") }
+    }
+    fun openMoreSpeechVoices(){
+        reloadEngineOnResume=true
+        val market=Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id=com.labsii.voices"))
+            .setPackage("com.android.vending")
+        runCatching { ctx.startActivity(market) }.onFailure {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=com.labsii.voices"))) }
+                .onFailure { error("无法打开语音引擎商店页面") }
+        }
+    }
+    private fun matchingVoices(all:List<Voice>,language:String)=all.filter {
+        if(language=="zh") it.locale.language in setOf("zh","cmn") else it.locale.language==language
+    }.sortedWith(compareBy<Voice>({if(it.isNetworkConnectionRequired) 1 else 0},{
         when {
             language=="zh" && it.locale.country=="CN"->0
+            language=="zh" && it.locale.script=="Hans"->1
             language=="en" && it.locale.country=="US"->0
             language=="en" && it.locale.country=="GB"->1
             else->2
         }
-    },{it.name})).take(4)
+    },{it.name}))
+    private fun offlineVoices(all:List<Voice>,language:String)=
+        matchingVoices(all,language).filterNot { it.isNetworkConnectionRequired }
     private fun publishVoiceChoices(all:List<Voice>){
         if(all.isNotEmpty()) voiceProbeComplete=true
-        fun labels(language:String,items:List<Voice>)=if(items.isEmpty()) listOf("无离线${if(language=="zh") "中文" else "英文"}音色")
+        fun labels(language:String,items:List<Voice>)=if(items.isEmpty()) listOf("无可用${if(language=="zh") "中文" else "英文"}音色")
             else listOf("自动")+items.mapIndexed { i,v->
-                "音色 ${i+1} · ${v.locale.getDisplayName(Locale.SIMPLIFIED_CHINESE)}"
+                "音色 ${i+1} · ${v.locale.getDisplayName(Locale.SIMPLIFIED_CHINESE)}${if(v.isNetworkConnectionRequired) " · 联网" else ""}"
             }
-        voiceChoices(labels("zh",offlineVoices(all,"zh")),labels("en",offlineVoices(all,"en")))
+        voiceChoices(labels("zh",matchingVoices(all,"zh")),labels("en",matchingVoices(all,"en")))
     }
     fun stopSound(){
         pendingSpeech=null
@@ -190,24 +238,23 @@ class Devices(private val ctx:Context,private val error:(String)->Unit,
                 .setTransferMode(AudioTrack.MODE_STATIC).build().apply {write(pcm,0,pcm.size);setVolume(volume);play()}
         }
         if(voice) handler.postDelayed({
-            val phrase=c.phrase.ifBlank { when(c.chime){
-                Chime.APPROACH->"模拟上行列车接近"
-                Chime.PASS->"模拟列车预计已经过"
-                Chime.UNKNOWN->"模拟数据已过期，无法继续估算"
-                else->"模拟提示"
-            } }
+            val phrase=c.phrase.ifBlank {
+                if(s.value("speechLanguage")==1) when(c.chime){
+                    Chime.APPROACH->"Simulation. Train G one two three, upbound, is approaching."
+                    Chime.PASS->"Simulation. Train G one two three, upbound, is estimated to have passed."
+                    Chime.UNKNOWN->"Simulation data is unavailable."
+                    else->"RailAlert voice test."
+                } else when(c.chime){
+                    Chime.APPROACH->"模拟上行列车接近"
+                    Chime.PASS->"模拟列车预计已经过"
+                    Chime.UNKNOWN->"模拟数据已过期，无法继续估算"
+                    else->"模拟提示"
+                }
+            }
             pendingSpeech={
                 val chinese=s.value("speechLanguage")==0
                 val language=if(chinese) "zh" else "en"
-                val available=tts?.voices?.filter { it.locale.language==language && !it.isNetworkConnectionRequired }
-                    ?.sortedWith(compareBy<Voice>({
-                        when {
-                            language=="zh" && it.locale.country=="CN"->0
-                            language=="en" && it.locale.country=="US"->0
-                            language=="en" && it.locale.country=="GB"->1
-                            else->2
-                        }
-                    },{it.name})) .orEmpty()
+                val available=matchingVoices(tts?.voices?.toList().orEmpty(),language)
                 val selection=s.value(if(chinese) "voiceCn" else "voiceEn")
                 val chosen=if(selection==0) available.firstOrNull() else available.getOrNull(selection-1)?:available.firstOrNull()
                 if(chosen==null) error(if(chinese) "缺少离线中文语音包" else "缺少离线英文语音包")

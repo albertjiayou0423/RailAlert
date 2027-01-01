@@ -77,6 +77,9 @@ class MainActivity:ComponentActivity(){
     }
     private fun execute(c:Cue){
         when(c.key){
+            "speechPacks"->devices.openSpeechPackManager()
+            "speechSettings"->devices.openSpeechEngineSettings()
+            "moreVoices"->devices.openMoreSpeechVoices()
             "point"->if(allowed(ACCESS_FINE_LOCATION)) locateOnce() else pointPermission.launch(
                 arrayOf(ACCESS_COARSE_LOCATION,ACCESS_FINE_LOCATION))
             "watch"->watch.launch(arrayOf("application/json","text/plain"))
@@ -205,7 +208,7 @@ class MainActivity:ComponentActivity(){
         if(held.remove(code)) return true
         return super.onKeyUp(code,event)
     }
-    override fun onResume(){super.onResume();vm.visible(true)}
+    override fun onResume(){super.onResume();vm.visible(true);devices.refreshSpeechVoices()}
     override fun onPause(){vm.visible(false);held.clear();devices.pause();super.onPause()}
     override fun onDestroy(){pointRequest?.cancel();pointRequest=null;devices.close();super.onDestroy()}
 }
